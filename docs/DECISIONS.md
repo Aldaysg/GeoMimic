@@ -2,6 +2,23 @@
 
 Newest first. Each entry: what was decided, why, and what would reverse it.
 
+## 2026-10-28 — Env count for the 20 GB card
+
+- Measured (LAFAN1, G1, r_geo V3 on, through the policy phase), peak `nvidia-smi`
+  GPU memory and peak host RSS of the training process tree:
+
+  | envs | imag batch | wm batch | GPU peak | RAM peak | result |
+  |---|---|---|---|---|---|
+  | 4096 | 4096 | 2048 | 20.0 GB | 6.1 GB | OOM when the policy phase starts |
+  | 2048 | 2048 | 2048 | 17.0 GB | 6.9 GB | runs, 1.43 it/s |
+
+- The spike is the 32-step BPTT through the 3×2048 world model over the imagination
+  batch, not the simulator: the world-model-only warm-up uses 7.45 GB at 4096 envs
+  and 4.36 GB at 2048. Each 2048 envs adds ≈ 3 GB, so 3072 envs would sit at
+  ≈ 18.5 GB; 2048 keeps a 3 GB margin. Chosen: 2048 / 2048 / 2048.
+- Consequence: half SuperMimic's batch of 4096 rollouts; the P0.1 return target
+  (0.82 in ~1.2 h on an H100) is not directly comparable on this card.
+
 ## 2026-10-28 — LAFAN1 data and first end-to-end runs
 
 - **Data.** BONES-SEED is gated on Hugging Face (login + license acceptance), so the

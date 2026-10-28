@@ -55,7 +55,18 @@ CC=gcc-12 python -m geomimic.scripts.train --subset-yaml ~/datasets/lafan1_g1_np
   --geo-weight 0.05 --geo-variant v3 --run-name g1_geo_w0.05
 ```
 
-All MorphMimic flags pass through. Single robot, single GPU for now. Data
+All MorphMimic flags pass through. Single robot, single GPU for now.
+
+**20 GB GPU / ~12 GB RAM** (e.g. RTX 4000 Ada): the paper's 4096 envs × 4096
+imagined rollouts run out of GPU memory when the policy phase starts. Use
+
+```bash
+--num-envs 2048 --imag-batch 2048 --wm-batch 2048
+```
+
+Measured on LAFAN1 with r_geo on: peak 17.0 GB GPU, 6.9 GB host RAM, 1.43 it/s.
+Half the paper's imagination batch, so curves are not directly comparable with
+its 4096. Data
 preparation is MorphMimic's (`morphmimic.scripts.convert_seed`, `build_subsets`).
 
 ## Tests and gate P0.3
