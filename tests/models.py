@@ -1,7 +1,7 @@
 """Test models: a mesh-free synthetic humanoid-like tree, and the real robot MJCFs
-when available (MorphMimic's vendored X2 Ultra and T2; set GEOMIMIC_ROBOT_XMLS to a
-directory containing `agibot_x2_ultra/xmls/x2_ultra.xml` and
-`booster_t2/xmls/t2.xml`, i.e. `morphmimic/src/morphmimic/robots`)."""
+when available (MorphMimic's vendored X2 Ultra and T2, from the installed package or
+from GEOMIMIC_ROBOT_XMLS, a directory containing `agibot_x2_ultra/xmls/x2_ultra.xml`
+and `booster_t2/xmls/t2.xml`)."""
 
 from __future__ import annotations
 
@@ -119,7 +119,11 @@ def synthetic_model() -> mujoco.MjModel:
 def robot_xmls() -> dict[str, Path]:
   root = os.environ.get("GEOMIMIC_ROBOT_XMLS")
   if not root:
-    return {}
+    try:
+      import morphmimic.robots
+    except ImportError:
+      return {}
+    root = Path(morphmimic.robots.__file__).parent
   root = Path(root)
   out = {
     "x2": root / "agibot_x2_ultra/xmls/x2_ultra.xml",

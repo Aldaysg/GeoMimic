@@ -2,6 +2,34 @@
 
 Newest first. Each entry: what was decided, why, and what would reverse it.
 
+## 2026-10-28 — r_geo wired into MorphMimic
+
+- **Hook, not fork.** `install_geo_reward` wraps `trainer.wm.reward` (called by
+  `imagination._transition` on the predicted next state) before the trainer compiles;
+  `install_geo_logging` wraps `Trainer._snapshot`. MorphMimic stays an unmodified
+  pinned dependency. Cost: only `geomimic.scripts.train` (single robot, single GPU)
+  installs the hooks; MorphMimic's torchrunx launcher would need a hook to do the same.
+- **Geometry from the simulated entity.** `Entity(cfg).spec.compile()`, not the bare
+  MJCF: mjlab adds actuator armature there (G1 MJCF has none). Gains, limits and
+  action scales per joint by regex over the entity config (actuator order differs
+  from joint order; X2 uses software PD with gain-1 motors). Defaults from the entity
+  keyframe. PD torque matches MuJoCo's `actuator_force` on G1 to 1e-8.
+- **Base at the identity.** The WM state is canonical joints + 14 body poses, not
+  qpos. D_act with zero base torque is invariant to the base pose (tested, V2 and
+  V3), so qpos is built with an identity base; no base reconstruction needed.
+- **Torque at the predicted next state** with the step's action, matching where
+  MorphMimic evaluates its reward. Ignores actuator delay and the encoder-bias /
+  CoM-offset context entries (listed in `bodies/robots.py`).
+- **Contact labels for V3** from a threshold labeller on the reference (sole height
+  < 3 cm and foot speed < 0.3 m/s, sole height from the foot geoms' AABBs at the
+  default pose); placeholder for the Phase 4 HMM labeller.
+- **Scale.** r_geo = −w·dt·s·D_act/(m g²), dt like every MorphMimic term. Near the
+  default G1 pose with N(0, 1) actions D_act/(m g²) ≈ 30, so w = 0.05 gives ≈ −0.03
+  per step against a tracking maximum of 0.1. Calibrate w from `geo/d_act_norm` of a
+  weight-0 run before sweeping.
+- **cuSOLVER.** torch 2.11's default batched solver (MAGMA) asserts under CUDA-graph
+  replay; the entry point selects cuSOLVER. Compiled + graphed r_geo matches eager.
+
 ## 2026-10-28 — Geometry layer: masked spatial algebra, depth-batched FK, compiled
 
 - **Representation.** Per-dof motion vectors S_d in world-origin Plücker coordinates
@@ -55,9 +83,7 @@ Newest first. Each entry: what was decided, why, and what would reverse it.
 ## Environment notes
 
 - MorphMimic needs Python 3.11, mjlab 1.6.0, mujoco 3.11, warp-lang < 1.18, torch
-  2.11 (cu128). A full `uv sync` (which fetches MorphMimic from GitHub) was not run in
-  the first session (blocked by the sandbox permission policy); the geometry layer was
-  developed in a minimal venv (torch 2.14, mujoco 3.17) and needs re-testing on the
-  pinned mujoco 3.11 once the full environment is installed.
+  2.11 (cu128). The geometry layer was first developed on torch 2.14 / mujoco 3.17;
+  all tests pass on the pinned versions too.
 - This machine has `gcc-12` but no `cc`; Triton (used by torch for some CUDA
   backward kernels and by `torch.compile`) needs `CC=gcc-12`.

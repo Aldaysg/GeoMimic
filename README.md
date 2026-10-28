@@ -15,9 +15,10 @@ MuJoCo Warp), pinned in `pyproject.toml`. GeoMimic adds the modules below.
 |---|---|
 | `geom/` geometry layer: FK, M (CRBA), RNEA, Jacobians, subtree CoM, Λ with eigenvalue floor, contact projector M̄_c⁻¹, reduced shape metric, PD torque, D_act (V2/V3), r_geo, EL residual, descriptor + population normalizer | done, tested vs MuJoCo |
 | `bodies/params.py` `BodyParams` (one source of truth, MuJoCo field names, write-back to MjModel) | done, tested |
-| MJWarp per-world field writer, procedural generator, validity filter | not started (Phase 2) |
-| MorphMimic integration: r_geo in the imagined reward, D_act logging, descriptor adapter | not started (needs full env) |
-| `wm/`, `policy/`, `train/`, `synergy/`, `retarget/`, `eval/` | empty packages |
+| `bodies/robots.py` `RobotGeometry`: MorphMimic robot → geometry layer (entity model with armature, entity actuator gains, canonical ↔ native maps, foot contacts) | done, tested on G1/X2/T2 |
+| `train/geo_reward.py` r_geo in MorphMimic's imagined reward (V2/V3, flight scaling), D_act logging; `scripts/train.py` entry | done; not yet run end to end (no motion data on this machine) |
+| Descriptor adapter (canonical poses / points from `RobotSpec`), MJWarp per-world field writer, procedural generator, validity filter | not started (Phase 2) |
+| `wm/`, `policy/`, `synergy/`, `retarget/`, `eval/`, `sim/`, `data/` | empty packages |
 
 ## Setup
 
@@ -27,17 +28,31 @@ uv sync                      # Python 3.11, MorphMimic, mjlab 1.6.0, torch cu128
 
 On machines without `cc`, export `CC=gcc-12` (Triton needs a C compiler).
 
+## Train with the effort prior
+
+```bash
+CC=gcc-12 python -m geomimic.scripts.train --subset-yaml $LAFAN1_YAML --gpu 0 \
+  --geo-weight 0 --run-name g1_log_dact          # log geo/d_act_norm only
+CC=gcc-12 python -m geomimic.scripts.train --subset-yaml $LAFAN1_YAML --gpu 0 \
+  --geo-weight 0.05 --geo-variant v3 --run-name g1_geo_w0.05
+```
+
+All MorphMimic flags pass through. Single robot, single GPU for now. Data
+preparation is MorphMimic's (`morphmimic.scripts.convert_seed`, `build_subsets`).
+
 ## Tests and gate P0.3
 
 ```bash
-export GEOMIMIC_ROBOT_XMLS=/path/to/morphmimic/src/morphmimic/robots   # optional: X2/T2
-PYTHONPATH=src python -m pytest tests -q
-PYTHONPATH=src python scripts/gate_p03.py --robots-dir "$GEOMIMIC_ROBOT_XMLS"
+CC=gcc-12 python -m pytest tests -q
+CC=gcc-12 python scripts/gate_p03.py
 ```
 
 `tests/test_geom.py` compares against `mj_fullM`, `qfrc_bias`, `mj_inverse`, `mj_jac`
-and `mj_jacSubtreeCom` on a synthetic tree, a one-joint-per-body tree and, when the
-XMLs are available, X2 Ultra and T2. `tests/test_effort.py` covers the contact
+and `mj_jacSubtreeCom` on a synthetic tree, a one-joint-per-body tree, X2 Ultra and
+T2 (from the installed MorphMimic, or `GEOMIMIC_ROBOT_XMLS`). `tests/test_robots.py`
+checks the MorphMimic adapter on G1/X2/T2 (M with armature vs the mjlab entity model,
+PD torque vs MuJoCo actuators, canonical round trip, base-pose invariance of D_act,
+contact labels, the reward wrapper). `tests/test_effort.py` covers the contact
 projector against a MuJoCo weld, invariance of D_act / spec(M) / spec(Λ) to joint
 order, sign and offset, free flight against MuJoCo's RK4, kinetic-energy
 conservation, per-world parameter round trip, gradients and the descriptor.
