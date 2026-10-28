@@ -28,12 +28,30 @@ uv sync                      # Python 3.11, MorphMimic, mjlab 1.6.0, torch cu128
 
 On machines without `cc`, export `CC=gcc-12` (Triton needs a C compiler).
 
+## Data
+
+**LAFAN1 (G1, 40 clips, 2.45 h)** — Unitree's retargets, ungated on Hugging Face
+(retargets BSD-3; motions Ubisoft LAFAN1, CC BY-NC-ND 4.0):
+
+```bash
+mkdir -p ~/datasets/lafan1_retarget && cd ~/datasets/lafan1_retarget
+B=https://huggingface.co/datasets/lvhaidong/LAFAN1_Retargeting_Dataset/resolve/main
+curl -s "https://huggingface.co/api/datasets/lvhaidong/LAFAN1_Retargeting_Dataset/tree/main/g1" \
+  | python3 -c "import json,sys; [print(x['path']) for x in json.load(sys.stdin)]" \
+  | while read f; do curl -sfL --create-dirs -o "$f" "$B/$f"; done
+cd - && python -m geomimic.data.lafan1 --csv-dir ~/datasets/lafan1_retarget/g1 \
+  --out-dir ~/datasets/lafan1_g1_npz50          # -> subsets/all.yaml
+```
+
+**BONES-SEED** (`bones-studio/seed`) is gated: log in to Hugging Face, accept its
+license, then follow MorphMimic's README (`convert_seed`, `build_subsets`).
+
 ## Train with the effort prior
 
 ```bash
-CC=gcc-12 python -m geomimic.scripts.train --subset-yaml $LAFAN1_YAML --gpu 0 \
+CC=gcc-12 python -m geomimic.scripts.train --subset-yaml ~/datasets/lafan1_g1_npz50/subsets/all.yaml --gpu 0 \
   --geo-weight 0 --run-name g1_log_dact          # log geo/d_act_norm only
-CC=gcc-12 python -m geomimic.scripts.train --subset-yaml $LAFAN1_YAML --gpu 0 \
+CC=gcc-12 python -m geomimic.scripts.train --subset-yaml ~/datasets/lafan1_g1_npz50/subsets/all.yaml --gpu 0 \
   --geo-weight 0.05 --geo-variant v3 --run-name g1_geo_w0.05
 ```
 

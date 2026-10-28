@@ -306,3 +306,18 @@ def test_descriptor_batch_and_normalizer():
   const = (d - d[0]).abs().amax(0) < 1e-12
   assert (z[:, const] == 0).all()
   assert z[:, ~const].abs().max() < 3
+
+
+def test_effort_v3_matches_projector():
+  """The factorized V3 path equals τᵀ M̄_c⁻¹ τ from the explicit projector, masks too."""
+  m, topo, p = _setup()
+  q, _ = _states(m, 8, seed=11)
+  kin = dyn.fk(topo, p, q)
+  M = dyn.mass_matrix(topo, kin, p)
+  jc = torch.cat([_foot_jac(topo, kin, "l_foot"), _foot_jac(topo, kin, "r_foot")], -2)
+  tau = torch.randn(8, topo.nv)
+  mask = torch.ones(8, 12)
+  mask[::2, 6:] = 0
+  mask[1::4] = 0
+  ref = (tau.unsqueeze(-2) @ contact_projector(M, jc, mask).minv_c @ tau.unsqueeze(-1))
+  assert torch.allclose(effort(M, tau, jc, mask), ref[..., 0, 0], rtol=1e-8)

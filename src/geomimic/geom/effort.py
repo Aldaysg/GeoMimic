@@ -18,7 +18,7 @@ from torch import Tensor
 
 from geomimic.bodies.params import BodyParams
 from geomimic.geom import dynamics as dyn
-from geomimic.geom.operational import chol_solve, contact_projector
+from geomimic.geom.operational import chol_solve
 from geomimic.geom.topology import Topology
 
 
@@ -49,14 +49,33 @@ def effort(
   """D_act [...] for generalized actuator forces tau_dof [..., nv].
 
   Without jc: V2, τᵀ M⁻¹ τ. With contact rows jc [..., r, n] (+ optional row mask):
-  V3, τᵀ M̄_c⁻¹ τ.
+  V3, τᵀ M̄_c⁻¹ τ = τᵀM⁻¹τ − uᵀ A⁻¹ u with u = Jc M⁻¹ τ, A = Jc M⁻¹ Jcᵀ, computed
+  without forming M̄_c⁻¹ (same masking and regularization as `contact_projector`).
   """
+  low = torch.linalg.cholesky_ex(m).L
+  y = torch.linalg.solve_triangular(low, tau_dof.unsqueeze(-1), upper=False)
+  d2 = y.squeeze(-1).square().sum(-1)
   if jc is None:
-    low = torch.linalg.cholesky_ex(m).L
-    y = torch.linalg.solve_triangular(low, tau_dof.unsqueeze(-1), upper=False)
-    return y.squeeze(-1).square().sum(-1)
-  proj = contact_projector(m, jc, mask)
-  return (tau_dof.unsqueeze(-2) @ proj.minv_c @ tau_dof.unsqueeze(-1))[..., 0, 0]
+    return d2
+  r = jc.shape[-2]
+  if mask is None:
+    mask = torch.ones(jc.shape[:-1], dtype=m.dtype, device=m.device)
+  mask = mask.to(m.dtype)
+  w = torch.linalg.solve_triangular(
+    low, (jc * mask.unsqueeze(-1)).transpose(-1, -2), upper=False
+  )  # L⁻¹ Jcᵀ [..., n, r]
+  a = w.transpose(-1, -2) @ w
+  u = (w.transpose(-1, -2) @ y).squeeze(-1)  # Jc M⁻¹ τ [..., r]
+  scale = torch.diagonal(a, dim1=-2, dim2=-1).sum(-1) / mask.sum(-1).clamp_min(1.0)
+  eye = torch.eye(r, dtype=m.dtype, device=m.device)
+  a = a + torch.diag_embed(1.0 - mask) + _REG * scale[..., None, None] * eye
+  la = torch.linalg.cholesky_ex(a).L
+  z = torch.linalg.solve_triangular(la, u.unsqueeze(-1), upper=False)
+  return d2 - z.squeeze(-1).square().sum(-1)
+
+
+# Relative Tikhonov term on the contact block, as `contact_projector`'s default.
+_REG = 1e-8
 
 
 def normalized_effort(d_act: Tensor, p: BodyParams) -> Tensor:

@@ -21,8 +21,14 @@ from geomimic.geom.spatial import log_cholesky
 
 
 def chol_solve(m: Tensor, b: Tensor) -> Tensor:
-  """M⁻¹ b for SPD M [..., n, n], b [..., n, k]."""
-  return torch.cholesky_solve(b, torch.linalg.cholesky_ex(m).L)
+  """M⁻¹ b for SPD M [..., n, n], b [..., n, k].
+
+  Cholesky + two triangular solves (cuBLAS trsm), not `torch.cholesky_solve`: the
+  latter is ~15x slower batched under cuSOLVER, and MAGMA (the other backend) is not
+  CUDA-graph safe."""
+  low = torch.linalg.cholesky_ex(m).L
+  y = torch.linalg.solve_triangular(low, b, upper=False)
+  return torch.linalg.solve_triangular(low.transpose(-1, -2), y, upper=True)
 
 
 @dataclass

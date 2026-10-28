@@ -2,6 +2,26 @@
 
 Newest first. Each entry: what was decided, why, and what would reverse it.
 
+## 2026-10-28 — LAFAN1 data and first end-to-end runs
+
+- **Data.** BONES-SEED is gated on Hugging Face (login + license acceptance), so the
+  first dataset is Unitree's ungated LAFAN1 G1 retarget set
+  (`lvhaidong/LAFAN1_Retargeting_Dataset`, 40 clips). `geomimic.data.lafan1` converts
+  it through MorphMimic's own pipeline (resample 30→50 Hz, MuJoCo FK, finite-difference
+  velocities, same npz keys) to `~/datasets/lafan1_g1_npz50`: 40 clips, 2.45 h, as
+  SuperMimic reports. All 40 kept; MorphMimic's feasibility filter flags
+  fallAndGetUp1_subject4 (ground penetration) and walk3_subject3 (elevated support).
+- **Smoke runs** (RTX 4000 Ada, 512 envs, 100 iterations, `--wm-only-iters 20`):
+  everything runs compiled; no non-finite values; `geo/d_act_norm` ≈ 10–12 with an
+  untrained policy (max ≈ 150–225). Cost of r_geo V3 in the actor-critic phase:
+  0.091 → 0.128 s/it (+41%), whole iteration 3.71 → 3.26 it/s (−12%). At the paper's
+  batch 4096 the MLPs dominate more, so the share should drop; measure there.
+- **Slow cuSOLVER `cholesky_solve`.** The first integrated run was 11× slower in the
+  actor-critic phase (1.02 s/it). Cause: batched `torch.cholesky_solve` under cuSOLVER
+  (696 ms vs 49 ms MAGMA for V3 at B=16384). Fixed by Cholesky + triangular solves
+  everywhere, and by computing V3 as τᵀM⁻¹τ − uᵀA⁻¹u without forming M̄_c⁻¹ (29 ms,
+  equal to the projector form, tested).
+
 ## 2026-10-28 — r_geo wired into MorphMimic
 
 - **Hook, not fork.** `install_geo_reward` wraps `trainer.wm.reward` (called by
