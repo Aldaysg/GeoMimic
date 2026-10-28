@@ -2,6 +2,23 @@
 
 Newest first. Each entry: what was decided, why, and what would reverse it.
 
+## 2026-10-28 — W&B monitoring and checkpoints
+
+- MorphMimic already logs every metric to TensorBoard and, with `--wandb`, to W&B.
+  `geomimic.train.monitoring` adds, by wrapping the trainer (no fork): GeoMimic's
+  settings and git commit in the run config; every checkpoint as a W&B model
+  artifact (`<run>-<robot>-ckpt`, aliases `latest`, `it<N>`, `manual`); on-demand
+  saves via a trigger file (`geomimic.scripts.ckpt`) or SIGUSR1, save-and-stop via
+  `--stop` / SIGUSR2, acted on after the current iteration (outside the compiled
+  regions); resume from `wandb:<entity>/<project>/<artifact>:<alias>`.
+- Entity `aldaysg-unam`, project `geomimic` (the account's default entity,
+  Pumanoids, does not let this key create projects). The W&B host is the account's
+  (forge.coreweave.com).
+- Tested end to end on LAFAN1: scheduled save at it 30, on-demand save at it 46,
+  save-and-stop at it 60, then resume from `:latest` in a new run. Checkpoints are
+  226 MB (world model, policy, critic, optimizers, normalizers, RNG); at the default
+  `--ckpt-every 4000` a 40k-iteration run uploads ≈ 2.3 GB.
+
 ## 2026-10-28 — Env count for the 20 GB card
 
 - Measured (LAFAN1, G1, r_geo V3 on, through the policy phase), peak `nvidia-smi`

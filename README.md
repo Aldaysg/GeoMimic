@@ -57,6 +57,22 @@ CC=gcc-12 python -m geomimic.scripts.train --subset-yaml ~/datasets/lafan1_g1_np
 
 All MorphMimic flags pass through. Single robot, single GPU for now.
 
+**Monitoring and checkpoints (W&B).** Add `--wandb`: metrics go to W&B (project
+`geomimic`, entity `aldaysg-unam`; `--wandb-project` / `--wandb-entity` to change) and
+TensorBoard (`logs/<run>`), and every checkpoint (every `--ckpt-every` iterations,
+at the end, and on demand) is uploaded as a model artifact `<run>-<robot>-ckpt`
+with aliases `latest` and `it<N>` (`--no-wandb-ckpt` keeps them local only;
+≈ 226 MB each). Save on demand while training:
+
+```bash
+python -m geomimic.scripts.ckpt logs/<run>          # save after the current iteration
+python -m geomimic.scripts.ckpt logs/<run> --stop   # save, then stop cleanly
+```
+
+(or `kill -USR1` / `kill -USR2` the pid in `logs/<run>/train.pid`). Resume from a
+local file with `--resume logs/<run>/latest.pt`, or from W&B with
+`--resume wandb:aldaysg-unam/geomimic/<run>-g1-ckpt:latest` (any alias, e.g. `it4000`).
+
 **20 GB GPU / ~12 GB RAM** (e.g. RTX 4000 Ada): the paper's 4096 envs × 4096
 imagined rollouts run out of GPU memory when the policy phase starts. Use
 
