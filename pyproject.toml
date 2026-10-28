@@ -1,0 +1,45 @@
+[build-system]
+requires = ["uv_build>=0.8.19,<0.13.0"]
+build-backend = "uv_build"
+
+[project]
+name = "geomimic"
+version = "0.0.1"
+description = "GeoMimic: cross-embodiment humanoid motion tracking where the body enters through its Riemannian geometry. Built on MorphMimic (SuperMimic on mjlab / MuJoCo Warp)."
+requires-python = "==3.11.*"
+dependencies = [
+  # MorphMimic provides the SuperMimic loop, the 29-slot canonical layout, the G1/X2/T2
+  # specs and the mjlab env. Pinned to the commit we read; see docs/DECISIONS.md.
+  "morphmimic @ git+https://github.com/lzyang2000/morphmimic@aa40fe46a7fa995ba7a7354ad065a2c8ad64a302",
+  "mjlab==1.6.0",
+  "torch>=2.8.0",
+  "warp-lang>=1.14,<1.18",
+  "numpy",
+  "pyyaml",
+  "tyro>=1.0.1",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff"]
+
+[tool.uv.build-backend]
+module-name = "geomimic"
+module-root = "src"
+
+[[tool.uv.index]]
+url = "https://pypi.org/simple"
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu128", marker = "sys_platform == 'linux'" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+indent-width = 2
+line-length = 88
