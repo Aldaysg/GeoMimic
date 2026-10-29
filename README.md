@@ -33,7 +33,10 @@ bash scripts/mem_probe.sh              # check the batch preset fits this GPU
 Needs an NVIDIA driver ≥ 570 (CUDA 12.8 wheels, required for RTX 50xx), git, curl
 and a C compiler (`sudo apt install build-essential`); `uv` is installed if missing.
 `scripts/env.sh` (sourced by every script) finds the compiler for Triton and sets
-batch sizes from GPU memory; override with `NUM_ENVS`, `IMAG_BATCH`, `WM_BATCH`:
+batch sizes from GPU memory; override with `NUM_ENVS`, `IMAG_BATCH`, `WM_BATCH`.
+It also drops `PYTHONPATH` for the run: a sourced ROS 2 setup (`/opt/ros/...`) puts its
+Python 3.12 packages there, which break the project's Python 3.11 environment (e.g.
+pytest loading ROS's `launch_testing` plugin: `No module named 'lark'`).
 
 | GPU memory | envs | imagined rollouts | WM batch | status |
 |---|---|---|---|---|
@@ -118,8 +121,8 @@ preparation is MorphMimic's (`morphmimic.scripts.convert_seed`, `build_subsets`)
 ## Tests and gate P0.3
 
 ```bash
-source scripts/env.sh && uv run python -m pytest tests -q
-source scripts/env.sh && uv run python scripts/gate_p03.py
+bash -c 'source scripts/env.sh && uv run python -m pytest tests -q'
+bash -c 'source scripts/env.sh && uv run python scripts/gate_p03.py'
 ```
 
 `tests/test_geom.py` compares against `mj_fullM`, `qfrc_bias`, `mj_inverse`, `mj_jac`

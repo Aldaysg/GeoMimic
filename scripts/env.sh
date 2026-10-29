@@ -2,6 +2,16 @@
 #   source scripts/env.sh
 # Override any preset by exporting NUM_ENVS / IMAG_BATCH / WM_BATCH before sourcing.
 
+# Keep the project's Python 3.11 environment isolated. A sourced ROS 2 setup (e.g.
+# /opt/ros/jazzy) puts its Python 3.12 site-packages on PYTHONPATH; they shadow or
+# break packages in the venv, and pytest auto-loads ROS's `launch_testing` plugin
+# (which fails without `lark`). Nothing in GeoMimic needs PYTHONPATH.
+if [ -n "${PYTHONPATH:-}" ]; then
+  echo "[geomimic] ignoring PYTHONPATH for this run (was: $PYTHONPATH)" >&2
+  unset PYTHONPATH
+fi
+export PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
+
 # Triton (torch.compile, some CUDA backward kernels) needs a C compiler as `cc`/`gcc`
 # or in $CC.
 if [ -z "${CC:-}" ]; then
