@@ -1,0 +1,41 @@
+{
+  "os":  "Linux-7.0.0-42-generic-x86_64-with-glibc2.39",
+  "python":  "CPython 3.11.17",
+  "startedAt":  "2026-10-29T01:14:17.956551Z",
+  "program":  "<python with no main file>",
+  "git":  {
+    "remote":  "git@github.com:Aldaysg/GeoMimic.git",
+    "commit":  "dc3282631b159c8c674cb10021ba5dae7c02b2b1"
+  },
+  "root":  "/home/aldaysg/GeoMimic",
+  "host":  "munfrost",
+  "executable":  "/home/aldaysg/GeoMimic/.venv/bin/python",
+  "cpu_count":  8,
+  "cpu_count_logical":  16,
+  "gpu":  "NVIDIA RTX 4000 Ada Generation",
+  "gpu_count":  1,
+  "disk":  {
+    "/":  {
+      "total":  "2013991550976",
+      "used":  "176336318464"
+    }
+  },
+  "memory":  {
+    "total":  "14488678400"
+  },
+  "cpu":  {
+    "model":  "AMD Ryzen 7 5700G with Radeon Graphics"
+  },
+  "gpu_nvidia":  [
+    {
+      "name":  "NVIDIA RTX 4000 Ada Generation",
+      "memoryTotal":  "21469593600",
+      "cudaCores":  6144,
+      "architecture":  "Ada",
+      "uuid":  "GPU-94c9437e-17c3-a65a-e991-970c717f34eb",
+      "pciBusId":  "00000000:07:00.0"
+    }
+  ],
+  "cudaVersion":  "13.2",
+  "writerId":  "01a18538-dab3-7b9c-9cf1-ef285871951a"
+}

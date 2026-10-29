@@ -2,6 +2,51 @@
 
 Newest first. Each entry: what was decided, why, and what would reverse it.
 
+## 2026-10-28 — Interrupted G1 LAFAN1 baseline (run dvm9vuwm)
+
+- Settings: G1, LAFAN1 (40 clips), 2048 envs, imagination/WM batch 2048, r_geo weight
+  0 (D_act logged only), RTX 4000 Ada, 1.67 it/s. Stopped at iteration 13,300
+  (≈ 2.2 h) when the machine went down at 15:35 (journal ends without a shutdown,
+  OOM or GPU error: power loss or hard freeze, not a training failure). W&B
+  checkpoints: it4000, it8000, it12000 (`latest`).
+- Training-collection metrics (with action noise and domain randomization, so below a
+  deterministic evaluation):
+
+  | iteration | 50 | 1,700 | 3,350 | 6,700 | 10,000 | 13,300 |
+  |---|---|---|---|---|---|---|
+  | normalized return | 0.37 | 0.55 | 0.65 | 0.73 | 0.76 | 0.78 |
+  | mean episode length | 35 | 419 | 446 | 478 | 484 | 482 |
+  | failures per 50-it window | 7079 | 103 | 75 | 22 | 13 | 7 |
+  | WM 8-step err pelvis (mm) / joints (rad) | 23.7 / .052 | 7.6 / .019 | 7.3 / .021 | 6.3 / .019 | 5.6 / .017 | 5.6 / .017 |
+  | D_act/(m g²) mean / max | 11 / 187 | 22 / 185 | 25 / 192 | 25 / 169 | 24 / 141 | 25 / 137 |
+
+- Reading: healthy and still improving (+0.035 return over the last 3.3k
+  iterations, failures still falling), no non-finite values. The return trajectory
+  is in the range of the community reproductions (0.82–0.85 at 1.3–1.7 h on single
+  workstation GPUs, deterministic evaluation) given half the imagination batch and a
+  slower GPU; SuperMimic's 0.82 has not been reached on the training metric yet and a
+  deterministic full-clip evaluation (SuperMimic App. F) has not been run.
+- Effort scale for Phase 1: once the policy tracks, D_act/(m g²) settles at ≈ 25 per
+  step (≈ 2× the untrained policy), with per-step maxima ≈ 140–190 that fall as
+  training proceeds. With r_geo = −w·dt·D, the effort term per step is ≈ −0.5·w
+  against a tracking reward of ≈ 0.078 per step. The brief's starting range
+  (0.02–0.1 of the tracking scale) is therefore w ≈ 0.003–0.016; sweep
+  w ∈ {0.003, 0.006, 0.012} (w = 0.05 would be ≈ 30% of the reward).
+
+## 2026-10-28 — New-machine install and run scripts
+
+- `scripts/install.sh` (uv env, driver/compiler checks, W&B and HF login prompts,
+  LAFAN1 and optional BONES-SEED download + conversion, tests), `scripts/env.sh`
+  (compiler for Triton, batch presets by GPU memory), `resume_baseline.sh`,
+  `train_new.sh`, `mem_probe.sh`. Tested here end to end on a fresh data dir.
+- RTX 5080 has 16 GB, less than this card's 20 GB: preset 2048 envs / 1536 imagined
+  rollouts / 2048 WM batch, estimated ≈ 14.4 GB from the two measurements here
+  (≈ 3.1 GB per 2048 envs, ≈ 6.2 GB per 1024 imagined rollouts); to be confirmed with
+  `mem_probe.sh` on that card. Resuming with other batch sizes only warns
+  (`Trainer.load`), and `--wandb-run-id` appends to the original W&B run.
+- BONES-SEED full set does not fit a 16–20 GB card (motion library ≈ 25 GB on GPU in
+  float16 per MorphMimic); use the 7h / 40h subsets with `--library-dtype float16`.
+
 ## 2026-10-28 — W&B monitoring and checkpoints
 
 - MorphMimic already logs every metric to TensorBoard and, with `--wandb`, to W&B.

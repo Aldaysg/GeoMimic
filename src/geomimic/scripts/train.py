@@ -9,6 +9,7 @@ GeoMimic flags are:
   --wandb-project P     W&B project (default "geomimic"; used with MorphMimic's --wandb)
   --wandb-entity E      W&B entity (default "aldaysg-unam")
   --no-wandb-ckpt       do not upload checkpoints as W&B artifacts
+  --wandb-run-id ID     continue logging into this existing W&B run (use with --resume)
 
 Monitoring and checkpoints (see `geomimic.train.monitoring`): with --wandb every metric
 goes to W&B and every checkpoint (every --ckpt-every iterations, at the end, and on
@@ -27,6 +28,7 @@ MorphMimic's own worker function, which has no hook for the reward wrapper yet.
 from __future__ import annotations
 
 import argparse
+import os
 import random
 import sys
 from dataclasses import fields
@@ -64,6 +66,7 @@ def main() -> None:
   ap.add_argument("--wandb-project", default="geomimic")
   ap.add_argument("--wandb-entity", default="aldaysg-unam")
   ap.add_argument("--no-wandb-ckpt", action="store_true")
+  ap.add_argument("--wandb-run-id", default=None)
   geo_args, rest = ap.parse_known_args()
   args = tyro.cli(TrainArgs, args=rest)
   if args.gpu_ids is not None and len(args.gpu_ids) > 1:
@@ -73,6 +76,9 @@ def main() -> None:
   select_gpus([args.gpu], args.allow_any_gpu)
   cfg = TrainCfg(**{f.name: getattr(args, f.name) for f in fields(TrainCfg)})
   configure_wandb(geo_args.wandb_project, geo_args.wandb_entity)
+  if geo_args.wandb_run_id:  # wandb.init reads these: append to that run
+    os.environ["WANDB_RUN_ID"] = geo_args.wandb_run_id
+    os.environ["WANDB_RESUME"] = "allow"
 
   configure_torch_backends()
   # MAGMA's batched solvers (torch's default here) assert under CUDA-graph replay;

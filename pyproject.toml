@@ -17,6 +17,10 @@ dependencies = [
   "numpy",
   "pyyaml",
   "tyro>=1.0.1",
+  "huggingface_hub[cli]>=0.30",  # dataset downloads (geomimic.data.download)
+  "pandas",
+  "tensorboard",
+  "wandb",
 ]
 
 [dependency-groups]

@@ -18,33 +18,63 @@ MuJoCo Warp), pinned in `pyproject.toml`. GeoMimic adds the modules below.
 | `bodies/robots.py` `RobotGeometry`: MorphMimic robot → geometry layer (entity model with armature, entity actuator gains, canonical ↔ native maps, foot contacts) | done, tested on G1/X2/T2 |
 | `train/geo_reward.py` r_geo in MorphMimic's imagined reward (V2/V3, flight scaling), D_act logging; `scripts/train.py` entry | done; not yet run end to end (no motion data on this machine) |
 | Descriptor adapter (canonical poses / points from `RobotSpec`), MJWarp per-world field writer, procedural generator, validity filter | not started (Phase 2) |
-| `wm/`, `policy/`, `synergy/`, `retarget/`, `eval/`, `sim/`, `data/` | empty packages |
+| `data/`: LAFAN1 converter, dataset downloads; `scripts/`: install, train, resume, memory probe | done |
+| `wm/`, `policy/`, `synergy/`, `retarget/`, `eval/`, `sim/` | empty packages |
 
-## Setup
+## Setup on a new machine
 
 ```bash
-uv sync                      # Python 3.11, MorphMimic, mjlab 1.6.0, torch cu128
+git clone git@github.com:Aldaysg/GeoMimic.git && cd GeoMimic
+bash scripts/install.sh                # uv env, W&B login check, LAFAN1, tests
+bash scripts/install.sh --bones-seed   # also BONES-SEED (see below)
+bash scripts/mem_probe.sh              # check the batch preset fits this GPU
 ```
 
-On machines without `cc`, export `CC=gcc-12` (Triton needs a C compiler).
+Needs an NVIDIA driver ≥ 570 (CUDA 12.8 wheels, required for RTX 50xx), git, curl
+and a C compiler (`sudo apt install build-essential`); `uv` is installed if missing.
+`scripts/env.sh` (sourced by every script) finds the compiler for Triton and sets
+batch sizes from GPU memory; override with `NUM_ENVS`, `IMAG_BATCH`, `WM_BATCH`:
+
+| GPU memory | envs | imagined rollouts | WM batch | status |
+|---|---|---|---|---|
+| ≥ 40 GB | 4096 | 4096 | 2048 | paper setting |
+| ≥ 20 GB | 2048 | 2048 | 2048 | measured: 17.0 GB peak |
+| ≥ 16 GB (RTX 5080) | 2048 | 1536 | 2048 | estimated ≈ 14.4 GB: run `mem_probe.sh` |
+| less | 1024 | 1024 | 1024 | |
 
 ## Data
 
-**LAFAN1 (G1, 40 clips, 2.45 h)** — Unitree's retargets, ungated on Hugging Face
-(retargets BSD-3; motions Ubisoft LAFAN1, CC BY-NC-ND 4.0):
+`scripts/install.sh` runs these (`geomimic.data.download`):
+
+- **LAFAN1** (G1, 40 clips, 2.45 h): Unitree's ungated retargets (BSD-3; motions
+  Ubisoft LAFAN1, CC BY-NC-ND 4.0) → `~/datasets/lafan1_g1_npz50/subsets/all.yaml`.
+  `python -m geomimic.data.download lafan1`
+- **BONES-SEED** (G1, 129k clips after filtering, ≈ 263 h): gated. Accept the license
+  on huggingface.co/datasets/bones-studio/seed, run `uv run hf auth login`, then
+  `python -m geomimic.data.download bones-seed [--delete-archives]`. Downloads
+  `g1.tar.gz` (23.5 GB), converts with MorphMimic's `convert_seed` (≈ 91 GB of npz;
+  ≈ 220 GB free needed during conversion) and writes subsets `tiny, 1h, 7h, 40h,
+  all` to `~/datasets/seed_g1_npz50/subsets/`.
+
+## Run training
 
 ```bash
-mkdir -p ~/datasets/lafan1_retarget && cd ~/datasets/lafan1_retarget
-B=https://huggingface.co/datasets/lvhaidong/LAFAN1_Retargeting_Dataset/resolve/main
-curl -s "https://huggingface.co/api/datasets/lvhaidong/LAFAN1_Retargeting_Dataset/tree/main/g1" \
-  | python3 -c "import json,sys; [print(x['path']) for x in json.load(sys.stdin)]" \
-  | while read f; do curl -sfL --create-dirs -o "$f" "$B/$f"; done
-cd - && python -m geomimic.data.lafan1 --csv-dir ~/datasets/lafan1_retarget/g1 \
-  --out-dir ~/datasets/lafan1_g1_npz50          # -> subsets/all.yaml
+# Continue the interrupted G1 LAFAN1 baseline from its latest W&B checkpoint
+# (same W&B run and artifact):
+nohup bash scripts/resume_baseline.sh > logs/g1_lafan1_baseline_w0_resume.out 2>&1 &
+
+# New run: bash scripts/train_new.sh <run_name> [lafan1|seed:<subset>|<yaml>] [flags]
+nohup bash scripts/train_new.sh g1_seed7h_w0 seed:7h --geo-weight 0 > logs/g1_seed7h_w0.out 2>&1 &
+
+# Save now / save and stop a running training:
+uv run python -m geomimic.scripts.ckpt logs/<run_name> [--stop]
 ```
 
-**BONES-SEED** (`bones-studio/seed`) is gated: log in to Hugging Face, accept its
-license, then follow MorphMimic's README (`convert_seed`, `build_subsets`).
+BONES-SEED's motion library lives on the GPU: the full set needs ≈ 25 GB for it
+alone (MorphMimic: 51–58 GB per GPU at 4096 envs, 120–130 GB host RAM), so on a
+16–20 GB card use the `7h` or `40h` subsets (`train_new.sh` adds
+`--library-dtype float16` for them) and check with
+`bash scripts/mem_probe.sh $NUM_ENVS $IMAG_BATCH $WM_BATCH seed:40h`.
 
 ## Train with the effort prior
 
@@ -88,8 +118,8 @@ preparation is MorphMimic's (`morphmimic.scripts.convert_seed`, `build_subsets`)
 ## Tests and gate P0.3
 
 ```bash
-CC=gcc-12 python -m pytest tests -q
-CC=gcc-12 python scripts/gate_p03.py
+source scripts/env.sh && uv run python -m pytest tests -q
+source scripts/env.sh && uv run python scripts/gate_p03.py
 ```
 
 `tests/test_geom.py` compares against `mj_fullM`, `qfrc_bias`, `mj_inverse`, `mj_jac`
