@@ -60,12 +60,18 @@ uv run python -c "import torch, mujoco, warp, morphmimic, geomimic; \
 print('torch', torch.__version__, '| cuda', torch.cuda.is_available(), \
 '|', torch.cuda.get_device_name(0), '| sm', torch.cuda.get_device_capability(0))"
 
-say "Weights & Biases"
-if uv run python -c "import wandb, sys; sys.exit(0 if wandb.Api(timeout=20).viewer else 1)" 2>/dev/null; then
-  echo "logged in"
-else
-  echo "not logged in: running 'uv run wandb login' (paste your API key)"
-  uv run wandb login
+say "Weights & Biases (entity ${WANDB_ENTITY:-aldaysg-unam})"
+wb_check() {
+  uv run python -c "from geomimic.train.monitoring import check_wandb_access as c; \
+print('logged in as', c('${WANDB_ENTITY:-aldaysg-unam}'))"
+}
+if ! wb_check; then
+  if [ -n "${WANDB_API_KEY:-}" ]; then
+    die "WANDB_API_KEY is set in your environment and belongs to another account: unset it (check ~/.bashrc) and re-run"
+  fi
+  echo "running 'uv run wandb login --relogin': paste the API key of the account with access"
+  uv run wandb login --relogin
+  wb_check || die "W&B account still cannot access the entity"
 fi
 
 if [ "$LAFAN" = 1 ]; then

@@ -38,6 +38,37 @@ class StopTraining(Exception):
   """Raised after an on-demand save that asked to stop."""
 
 
+def _key_source() -> str:
+  """Where wandb takes its API key from (never the key itself)."""
+  if os.environ.get("WANDB_API_KEY"):
+    return "the WANDB_API_KEY environment variable (overrides `wandb login`)"
+  return "~/.netrc (set by `wandb login`)"
+
+
+def check_wandb_access(entity: str) -> str:
+  """Fails with instructions unless the logged-in W&B account can use `entity`.
+  Returns the account's username."""
+  import wandb
+
+  fix = (
+    "Fix: log in with the account that owns the entity, `uv run wandb login --relogin`"
+    " (and `unset WANDB_API_KEY` if it is set), or pass `--wandb-entity <entity>`."
+  )
+  try:
+    viewer = wandb.Api(timeout=30).viewer
+  except Exception as e:  # noqa: BLE001  (auth and network errors alike)
+    raise SystemExit(
+      f"W&B: cannot authenticate with the key from {_key_source()}: {e}\n{fix}"
+    ) from e
+  entities = {viewer.username, *(viewer.teams or [])}
+  if entity not in entities:
+    raise SystemExit(
+      f"W&B: logged in as {viewer.username!r} (key from {_key_source()}), which can"
+      f" use {sorted(entities)} but not entity {entity!r}.\n{fix}"
+    )
+  return viewer.username
+
+
 def configure_wandb(project: str | None, entity: str | None) -> None:
   import morphmimic.train.trainer as mt
 

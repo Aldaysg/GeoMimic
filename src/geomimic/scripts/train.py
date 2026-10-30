@@ -54,6 +54,7 @@ def main() -> None:
   from geomimic.train.monitoring import (
     OnDemandCheckpoint,
     StopTraining,
+    check_wandb_access,
     configure_wandb,
     install_wandb_extras,
     resolve_resume,
@@ -76,6 +77,9 @@ def main() -> None:
   select_gpus([args.gpu], args.allow_any_gpu)
   cfg = TrainCfg(**{f.name: getattr(args, f.name) for f in fields(TrainCfg)})
   configure_wandb(geo_args.wandb_project, geo_args.wandb_entity)
+  if cfg.wandb or (args.resume or "").startswith("wandb:"):
+    user = check_wandb_access(geo_args.wandb_entity)  # before minutes of setup
+    print(f"[geomimic] W&B: {user} -> {geo_args.wandb_entity}/{geo_args.wandb_project}")
   if geo_args.wandb_run_id:  # wandb.init reads these: append to that run
     os.environ["WANDB_RUN_ID"] = geo_args.wandb_run_id
     os.environ["WANDB_RESUME"] = "allow"
