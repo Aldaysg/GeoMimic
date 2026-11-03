@@ -79,6 +79,28 @@ alone (MorphMimic: 51–58 GB per GPU at 4096 envs, 120–130 GB host RAM), so o
 `--library-dtype float16` for them) and check with
 `bash scripts/mem_probe.sh $NUM_ENVS $IMAG_BATCH $WM_BATCH seed:40h`.
 
+## Evaluate
+
+Deterministic full-clip evaluation (SuperMimic App. F): every clip played from frame 0
+with the deterministic policy, no randomization or noise, floor friction 1.0, no
+actuator delay, until the clip ends or the robot fails. The GPU simulation is not
+bit-reproducible, so each clip runs `--repeats` times (default 3) and failures are
+reported as rates.
+
+```bash
+bash scripts/evaluate.sh <checkpoint> <dataset> [--repeats 5] [--log-to-run <id>]
+# the 7h BONES-SEED run on its training clips and on clips it never saw:
+bash scripts/evaluate.sh wandb:aldaysg-unam/geomimic/g1_seed7h_w0-g1-ckpt:latest seed:7h --log-to-run kht7jgr0
+bash scripts/evaluate.sh wandb:aldaysg-unam/geomimic/g1_seed7h_w0-g1-ckpt:latest seed:40h-minus-7h --max-clips 3000 --log-to-run kht7jgr0
+```
+
+Results go to `eval/<checkpoint>/<dataset>/<subset>/` (`summary.json`, `per_clip.csv`,
+`categories.csv`, `clips.csv`) and, with `--log-to-run`, to that W&B run's summary
+(`eval/<dataset>/<subset>/...`) plus an `eval` artifact. Reported: normalized return
+Σr / (R_max · clip length) (failures score low), failure rate, clips failing in any /
+all repeats, tracking quality while alive, fraction of frames completed, mean
+D_act/(m g²), and the same per motion category.
+
 ## Train with the effort prior
 
 ```bash

@@ -2,6 +2,31 @@
 
 Newest first. Each entry: what was decided, why, and what would reverse it.
 
+## 2026-11-03 — Deterministic evaluation; first results
+
+- `geomimic.eval.tracking` / `scripts/evaluate.sh`: SuperMimic App. F protocol on
+  MorphMimic's `eval` env (no DR, no noise, friction 1.0, no actuator delay), each clip
+  from frame 0 to its end or a failure, envs refilled from a clip queue. The GPU sim
+  is not bit-reproducible (same clip: return 0.8242 vs 0.8253; a marginal clip failed
+  in one run and finished in another), so clips run `--repeats` times and failures
+  are rates. A bookkeeping guard raises if an episode's length does not match its
+  clip (it caught a clip-assignment bug during development).
+- Results on LAFAN1 (40 clips × 5, RTX 4000 Ada):
+
+  | checkpoint | return | failed episodes | clips failing any / all | quality while alive | frames completed |
+  |---|---|---|---|---|---|
+  | LAFAN1 baseline, it 12,000 (trained on LAFAN1) | 0.785 | 5.0% | 5 / 0 | 0.799 | 98.3% |
+  | BONES-SEED 7h, it 320,000 (never saw LAFAN1) | 0.491 | 63.0% | 30 / 21 | 0.776 | 64.8% |
+
+- Reading: the LAFAN1 policy at 12k (≈ 2 h, half batch) is at 0.785 against
+  SuperMimic's 0.82. The 7h policy tracks LAFAN1 almost as precisely while upright
+  (0.776 vs 0.799) but does not stay up: all fall-and-get-up clips fail (likely
+  absent or filtered from the 7h subset), sprints and fightAndSports fail ≥ 90%, and
+  walks fail late (minutes into the clip). LAFAN1 clips are 2–4.5 min against ≈ 7 s
+  for BONES-SEED, and the retargeting differs, so this mixes horizon length, motion
+  coverage and retargeting shift. The clean generalization test is held-out
+  BONES-SEED (`seed:40h-minus-7h`), to run on the RTX 5080 machine with the data.
+
 ## 2026-10-28 — Interrupted G1 LAFAN1 baseline (run dvm9vuwm)
 
 - Settings: G1, LAFAN1 (40 clips), 2048 envs, imagination/WM batch 2048, r_geo weight
