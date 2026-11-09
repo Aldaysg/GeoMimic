@@ -83,6 +83,17 @@ def normalized_effort(d_act: Tensor, p: BodyParams) -> Tensor:
   return d_act / (p.total_mass * p.gravity.square().sum(-1))
 
 
+def torque_sq(tau: Tensor, p: BodyParams) -> Tensor:
+  """Baseline effort Σ τ² / (m g)² [...] over actuated torques [..., nact] (units m²)."""
+  return tau.square().sum(-1) / (p.total_mass * p.gravity.norm(dim=-1)).square()
+
+
+def abs_power(tau: Tensor, qd: Tensor, p: BodyParams) -> Tensor:
+  """Baseline effort Σ |τ q̇| / (m g) [...] over actuated torques and joint velocities
+  [..., nact] (units m/s)."""
+  return (tau * qd).abs().sum(-1) / (p.total_mass * p.gravity.norm(dim=-1))
+
+
 def geo_reward(
   topo: Topology,
   p: BodyParams,

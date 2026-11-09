@@ -14,7 +14,7 @@ from morphmimic.robots import get_robot  # noqa: E402
 
 from geomimic.bodies.robots import RobotGeometry, reference_contacts  # noqa: E402
 from geomimic.geom import dynamics as dyn  # noqa: E402
-from geomimic.geom.effort import pd_torque  # noqa: E402
+from geomimic.geom.effort import actuated_to_dof, pd_torque  # noqa: E402
 from geomimic.train.geo_reward import GeoReward, GeoRewardCfg, install_geo_reward  # noqa: E402
 
 from models import random_state  # noqa: E402
@@ -137,3 +137,37 @@ def test_geo_reward_wrapper(geom):
   wm0 = WM()
   install_geo_reward(wm0, GeoReward(geom, GeoRewardCfg(weight=0.0)))
   assert (wm0.reward(state, ref, action, action) == 1).all()
+
+
+@pytest.mark.parametrize("variant", ["torque", "power"])
+def test_baseline_penalties(geom, variant):
+  """Torque and power baselines match their definitions on the PD torque, give
+  gradients through the action, and `efforts_native` agrees with the canonical path."""
+  ref = _standing_ref(geom, 0.0).expand(4, -1)
+  state = ref.clone()
+  state[:, :58] += 0.1 * torch.randn(4, 58, dtype=torch.float64)
+  action = torch.randn(4, 29, dtype=torch.float64, requires_grad=True)
+  qc, vc = state[:, :29], state[:, 29:58]
+  q, v = geom.qpos(qc), geom.qvel(vc)
+  tau = pd_torque(geom.topo, geom.params, q, v, geom.action(action))
+  mg = geom.params.total_mass * 9.81
+  qd = v[:, geom.topo.act_dadr]
+  want = tau.square().sum(-1) / mg**2 if variant == "torque" else (tau * qd).abs().sum(-1) / mg
+  got = geom.baseline_effort(qc, vc, action, variant)
+  assert torch.allclose(got, want, rtol=1e-3)
+  r = GeoReward(geom, GeoRewardCfg(weight=0.1, variant=variant))(state, ref, action)
+  assert torch.allclose(r, -0.1 * 0.02 * got)
+  r.sum().backward()
+  assert torch.isfinite(action.grad).all() and action.grad.abs().sum() > 0
+
+  n = get_robot(geom.name).translator.num_native
+  qn = torch.randn(4, n, dtype=torch.float64) * 0.3
+  vn = torch.randn(4, n, dtype=torch.float64)
+  a = action.detach()
+  e = geom.efforts_native(qn, vn, a)
+  assert torch.allclose(e["d_act_norm"], geom.effort_native(qn, vn, a), rtol=1e-9)
+  idx = geom.native_to_act
+  qa = torch.cat([geom.base_qpos.expand(4, 7), qn[:, idx]], -1)
+  tau = pd_torque(geom.topo, geom.params, qa, actuated_to_dof(geom.topo, vn[:, idx]), geom.action(a))
+  assert torch.allclose(e["torque_sq"], tau.square().sum(-1) / mg**2, rtol=1e-6)
+  assert torch.allclose(e["abs_power"], (tau * vn[:, idx]).abs().sum(-1) / mg, rtol=1e-6)

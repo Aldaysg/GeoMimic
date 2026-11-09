@@ -2,6 +2,43 @@
 
 Newest first. Each entry: what was decided, why, and what would reverse it.
 
+## 2026-11-09 — LAFAN1 baseline over 320k iterations; P1.1 sweep design
+
+- Run 60p9aqpn (G1, LAFAN1, w = 0, 2048 envs / 1536 imagined / WM 2048, RTX 5080,
+  2.9 it/s, 29 h; resumed from dvm9vuwm it 12k). Training metrics improved to the
+  end (collect return 0.86, sampler G_mean 0.86 / G_min 0.61, WM 8-step error
+  3.3 mm / 0.012 rad). Deterministic eval (40 clips × 5, RTX 4000 Ada):
+
+  | iteration | return | failed episodes | clips failing any / all | quality while alive | frames completed | D_act/(m g²) | Σ τ²/(m g)² | Σ \|τ q̇\|/(m g) |
+  |---|---|---|---|---|---|---|---|---|
+  | 12k (dvm9vuwm) | 0.785 | 5.0% | 5 / 0 | 0.799 | 98.3% | — | — | — |
+  | 40k | 0.799 | 5.0% | 4 / 1 | 0.824 | 96.9% | 19.3 | 0.023 | 0.485 |
+  | 100k | **0.838** | **0.5%** | 1 / 0 | 0.841 | 99.5% | 17.6 | 0.022 | 0.485 |
+  | 200k | 0.830 | 1.5% | 2 / 0 | 0.840 | 98.6% | 19.0 | 0.023 | 0.502 |
+  | 260k | 0.772 | 12.0% | 12 / 1 | 0.834 | 91.9% | 19.2 | 0.023 | 0.503 |
+  | 320k | 0.716 | 26.0% | 19 / 5 | 0.816 | 87.1% | 19.4 | — | — |
+
+- Reading: the policy peaks at ≈ 100k (above SuperMimic's 0.82) and then loses
+  robustness on full clips while its tracking quality while upright barely moves:
+  failures appear in jumps, sprints, runs and fall-and-get-up first, then walks. The
+  decline starts after 200k, when the learning-rate multiplier drops below ≈ 0.25
+  (decay to 0.03 at 250k). Training episodes are ≈ 9 s while LAFAN1 clips are
+  2–4.5 min, so the training metrics cannot see it. Not yet explained; candidates are
+  the hard-bin sampler narrowing the visited states late in training and
+  over-fitting to training noise / domain randomization. Until then the full-clip
+  eval, not collect return, picks checkpoints.
+- P1.1 sweep (`scripts/sweep_p11.sh`): 120k iterations per run, baseline schedule,
+  w = 0 control = 60p9aqpn at it 100k/120k. V3 at w ∈ {0.003, 0.006, 0.012}, V2 at
+  0.006, and the two hand-tuned baselines added for the gate: `--geo-variant torque`
+  (Σ τ²/(m g)²) and `power` (Σ |τ q̇|/(m g)), same PD torque, no contact projection
+  or flight scaling. Their weights cost the same mean reward as V2 at each w on the
+  100k policy (ratios 800 and 36): torque {2.4, 4.8, 9.6}, power {0.11, 0.22, 0.43}.
+  Pareto axes: eval return vs each of the three effort measures (the evaluator now
+  reports all of them, training logs `geo/torque_sq`, `geo/abs_power`).
+- All 10 runs queue on the RTX 5080 (free to run continuously, ≈ 5 days); the RTX
+  4000 Ada stays free for development and evaluates finished checkpoints from W&B.
+  One GPU for all runs also keeps wall-clock and it/s comparable.
+
 ## 2026-11-03 — Deterministic evaluation; first results
 
 - `geomimic.eval.tracking` / `scripts/evaluate.sh`: SuperMimic App. F protocol on

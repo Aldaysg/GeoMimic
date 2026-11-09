@@ -4,7 +4,8 @@ All MorphMimic flags pass through (`python -m morphmimic.scripts.train --help`);
 GeoMimic flags are:
 
   --geo-weight W        r_geo weight (default 0: log D_act only, reward unchanged)
-  --geo-variant v2|v3   unprojected or foot-contact-projected D_act (default v3)
+  --geo-variant V       v2 | v3: unprojected or foot-contact-projected D_act (default
+                        v3); torque | power: Σ τ² or Σ |τ q̇| baseline penalties
   --geo-flight-scale S  weight factor on flight frames (default 0.25)
   --wandb-project P     W&B project (default "geomimic"; used with MorphMimic's --wandb)
   --wandb-entity E      W&B entity (default "aldaysg-unam")
@@ -62,7 +63,7 @@ def main() -> None:
 
   ap = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
   ap.add_argument("--geo-weight", type=float, default=0.0)
-  ap.add_argument("--geo-variant", choices=("v2", "v3"), default="v3")
+  ap.add_argument("--geo-variant", choices=("v2", "v3", "torque", "power"), default="v3")
   ap.add_argument("--geo-flight-scale", type=float, default=0.25)
   ap.add_argument("--wandb-project", default="geomimic")
   ap.add_argument("--wandb-entity", default="aldaysg-unam")

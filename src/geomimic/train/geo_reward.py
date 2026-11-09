@@ -13,6 +13,10 @@ The term changes only the policy's objective in imagination. The simulator's rew
 which MorphMimic reports as the tracking return, is untouched, so returns stay
 comparable with the baseline.
 
+Baselines for the Phase 1 Pareto (gate P1.1): variant "torque" uses
+−w · dt · Σ τ² / (m g)² and "power" −w · dt · Σ |τ q̇| / (m g), from the same PD torque,
+without contact projection or flight scaling (the usual hand-tuned penalties).
+
 `weight = 0` is the logging-only mode (brief §6 step 4: log D_act on a policy before
 any training change); calibrate w from the logged `geo/d_act_norm` scale.
 """
@@ -31,7 +35,7 @@ from geomimic.bodies.robots import RobotGeometry, reference_contacts
 @dataclass(frozen=True)
 class GeoRewardCfg:
   weight: float = 0.0
-  variant: Literal["v2", "v3"] = "v3"
+  variant: Literal["v2", "v3", "torque", "power"] = "v3"
   flight_scale: float = 0.25
   dt: float = 0.02
 
@@ -47,6 +51,11 @@ class GeoReward:
     from morphmimic.model.state import split_state
 
     parts = split_state(next_state)
+    if self.cfg.variant in ("torque", "power"):
+      d = self.geom.baseline_effort(
+        parts.joint_pos, parts.joint_vel, action, self.cfg.variant
+      )
+      return -self.cfg.weight * self.cfg.dt * d.to(next_state.dtype)
     contact = None
     scale = 1.0
     if self.cfg.variant == "v3":
@@ -72,20 +81,23 @@ def install_geo_reward(wm, geo: GeoReward) -> None:
 
 
 def install_geo_logging(trainer, geom: RobotGeometry) -> None:
-  """Adds `geo/d_act_norm` (mean) and `geo/d_act_norm_max` over the envs' current
-  simulator state and last action to every log window (TensorBoard / W&B)."""
+  """Adds `geo/d_act_norm` (mean) and `geo/d_act_norm_max`, and the baseline efforts
+  `geo/torque_sq` and `geo/abs_power` (means), over the envs' current simulator state
+  and last action to every log window (TensorBoard / W&B)."""
   base = trainer._snapshot
 
   def snapshot(window) -> None:
     base(window)
     robot = trainer.env.scene["robot"]
     with torch.no_grad():
-      d = geom.effort_native(
+      e = geom.efforts_native(
         robot.data.joint_pos.to(geom.params.kp.dtype),
         robot.data.joint_vel.to(geom.params.kp.dtype),
         trainer.env.action_manager.action.to(geom.params.kp.dtype),
       )
-    window.mean("geo/d_act_norm", d.mean())
-    window.max("geo/d_act_norm_max", d.max())
+    window.mean("geo/d_act_norm", e["d_act_norm"].mean())
+    window.max("geo/d_act_norm_max", e["d_act_norm"].max())
+    window.mean("geo/torque_sq", e["torque_sq"].mean())
+    window.mean("geo/abs_power", e["abs_power"].mean())
 
   trainer._snapshot = snapshot

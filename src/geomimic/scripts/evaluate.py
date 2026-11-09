@@ -92,7 +92,8 @@ def main() -> int:
     f"return {s['return_norm_mean']:.4f} (frame-weighted "
     f"{s['return_norm_frame_weighted']:.4f}) | quality while alive "
     f"{s['step_quality_mean']:.4f} | frames completed {s['completion_frames']:.4f} | "
-    f"D_act/(m g²) {s['d_act_norm_mean']:.2f}"
+    f"D_act/(m g²) {s['d_act_norm_mean']:.2f} | Στ²/(m g)² {s['torque_sq_mean']:.3f} m² | "
+    f"Σ|τq̇|/(m g) {s['abs_power_mean']:.3f} m/s"
   )
   print("\nworst categories:")
   print(cats.head(12).to_string(float_format=lambda x: f"{x:.3f}"))

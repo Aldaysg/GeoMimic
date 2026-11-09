@@ -31,7 +31,14 @@ from torch import Tensor
 
 from geomimic.bodies.params import BodyParams
 from geomimic.geom import dynamics as dyn
-from geomimic.geom.effort import actuated_to_dof, effort, normalized_effort, pd_torque
+from geomimic.geom.effort import (
+  abs_power,
+  actuated_to_dof,
+  effort,
+  normalized_effort,
+  pd_torque,
+  torque_sq,
+)
 from geomimic.geom.topology import Topology
 
 # Tracked-body slots of the feet (left, right ankle roll links) in MorphMimic's
@@ -208,6 +215,46 @@ class RobotGeometry:
     kin = dyn.fk(self.topo, self.params, q)
     m = dyn.mass_matrix(self.topo, kin, self.params)
     return normalized_effort(effort(m, tau), self.params)
+
+
+  def baseline_effort(
+    self, joint_pos: Tensor, joint_vel: Tensor, action: Tensor, kind: str
+  ) -> Tensor:
+    """Baseline effort penalties from canonical joints and action: kind "torque"
+    (Σ τ² / (m g)²) or "power" (Σ |τ q̇| / (m g)), PD torque as in `effort`."""
+    q = self.qpos(joint_pos)
+    v = self.qvel(joint_vel)
+    tau = pd_torque(self.topo, self.params, q, v, self.action(action))
+    if kind == "torque":
+      return torque_sq(tau, self.params)
+    if kind == "power":
+      return abs_power(tau, v[..., self.topo.like(v).act_dadr], self.params)
+    raise ValueError(f"unknown baseline effort {kind!r}")
+
+  def efforts_native(
+    self, qpos_native_joints: Tensor, qvel_native_joints: Tensor, action: Tensor
+  ) -> dict[str, Tensor]:
+    """V2 D_act / (m g²), Σ τ² / (m g)² and Σ |τ q̇| / (m g) [...] from simulator joint
+    data in entity order and the canonical action (for logging and evaluation)."""
+    idx = self.native_to_act
+    q = torch.cat(
+      [
+        self.base_qpos.expand(*qpos_native_joints.shape[:-1], 7),
+        qpos_native_joints[..., idx],
+      ],
+      -1,
+    )
+    qd = qvel_native_joints[..., idx]
+    v = actuated_to_dof(self.topo, qd)
+    tau = pd_torque(self.topo, self.params, q, v, self.action(action))
+    kin = dyn.fk(self.topo, self.params, q)
+    m = dyn.mass_matrix(self.topo, kin, self.params)
+    d = normalized_effort(effort(m, actuated_to_dof(self.topo, tau)), self.params)
+    return {
+      "d_act_norm": d,
+      "torque_sq": torque_sq(tau, self.params),
+      "abs_power": abs_power(tau, qd, self.params),
+    }
 
 
 def _sole_heights(m: mujoco.MjModel, feet: list[int], foot_regex: str) -> list[float]:

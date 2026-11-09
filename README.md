@@ -16,10 +16,11 @@ MuJoCo Warp), pinned in `pyproject.toml`. GeoMimic adds the modules below.
 | `geom/` geometry layer: FK, M (CRBA), RNEA, Jacobians, subtree CoM, Λ with eigenvalue floor, contact projector M̄_c⁻¹, reduced shape metric, PD torque, D_act (V2/V3), r_geo, EL residual, descriptor + population normalizer | done, tested vs MuJoCo |
 | `bodies/params.py` `BodyParams` (one source of truth, MuJoCo field names, write-back to MjModel) | done, tested |
 | `bodies/robots.py` `RobotGeometry`: MorphMimic robot → geometry layer (entity model with armature, entity actuator gains, canonical ↔ native maps, foot contacts) | done, tested on G1/X2/T2 |
-| `train/geo_reward.py` r_geo in MorphMimic's imagined reward (V2/V3, flight scaling), D_act logging; `scripts/train.py` entry | done; not yet run end to end (no motion data on this machine) |
+| `train/geo_reward.py` r_geo in MorphMimic's imagined reward (V2/V3, flight scaling), torque / power baselines, effort logging; `scripts/train.py` entry | done; w = 0 baseline trained (LAFAN1, BONES-SEED 7h), P1.1 sweep ready |
 | Descriptor adapter (canonical poses / points from `RobotSpec`), MJWarp per-world field writer, procedural generator, validity filter | not started (Phase 2) |
 | `data/`: LAFAN1 converter, dataset downloads; `scripts/`: install, train, resume, memory probe | done |
-| `wm/`, `policy/`, `synergy/`, `retarget/`, `eval/`, `sim/` | empty packages |
+| `eval/` deterministic full-clip evaluation (return, failures, three effort measures) | done |
+| `wm/`, `policy/`, `synergy/`, `retarget/`, `sim/` | empty packages |
 
 ## Setup on a new machine
 
@@ -111,6 +112,20 @@ CC=gcc-12 python -m geomimic.scripts.train --subset-yaml ~/datasets/lafan1_g1_np
 ```
 
 All MorphMimic flags pass through. Single robot, single GPU for now.
+`--geo-variant torque` / `power` swap r_geo for the hand-tuned baselines
+−w·dt·Σ τ²/(m g)² and −w·dt·Σ |τ q̇|/(m g).
+
+**Phase 1 sweep (gate P1.1)**: 10 runs of 120k iterations on LAFAN1 (V3 at three
+weights, V2, torque and power baselines at matched weights), one queue on the
+training machine (≈ 11.5 h per run on the RTX 5080):
+
+```bash
+nohup bash scripts/sweep_p11.sh > logs/sweep_p11.out 2>&1 &
+```
+
+Evaluate each finished run at `it100000` and `it120000` from any machine with
+`scripts/evaluate.sh wandb:aldaysg-unam/geomimic/<run>-g1-ckpt:it100000 lafan1
+--repeats 5` (the w = 0 control is `g1_lafan1_baseline_w0` at the same iterations).
 
 **Monitoring and checkpoints (W&B).** Add `--wandb`: metrics go to W&B (project
 `geomimic`, entity `aldaysg-unam`; `--wandb-project` / `--wandb-entity` to change) and

@@ -14,7 +14,8 @@ another; failure rates over repeats are the robust statistic.
 Per episode: `steps` rewarded transitions, `clip_steps` = clip frames − 1, `completed`,
 `return_norm` = Σr / (R_MAX · clip_steps) (an early failure scores low: the paper's
 normalized return), `step_quality` = Σr / (R_MAX · steps) (tracking quality while
-alive), and `d_act_norm` = mean D_act/(m g²) over the episode.
+alive), and the episode means of the effort measures: `d_act_norm` = D_act/(m g²) (V2),
+and the baseline penalties `torque_sq` = Σ τ²/(m g)² and `abs_power` = Σ |τ q̇|/(m g).
 """
 
 from __future__ import annotations
@@ -25,6 +26,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import torch
+
+_EFFORTS = ("d_act_norm", "torque_sq", "abs_power")
 
 
 @dataclass
@@ -123,7 +126,7 @@ def evaluate(
     active = torch.ones(num_envs, dtype=torch.bool, device=device)
     ep_ret = torch.zeros(num_envs, device=device)
     ep_steps = torch.zeros(num_envs, dtype=torch.long, device=device)
-    ep_dact = torch.zeros(num_envs, device=device)
+    ep_eff = {k: torch.zeros(num_envs, device=device) for k in _EFFORTS}
     rows: list[dict] = []
     robot_data = env.scene["robot"].data
     total_steps = int((lib.clip_len[:n_clips] - 1).sum()) * repeats
@@ -135,11 +138,12 @@ def evaluate(
       next_obs, reward, terminated, truncated, _ = env.step(action)
       reward, terminated = reward.clone(), terminated.clone()
       timeout = truncated & ~terminated
-      d = geom.effort_native(
+      eff = geom.efforts_native(
         robot_data.joint_pos.float(), robot_data.joint_vel.float(), action.float()
       )
       ep_ret += reward * active
-      ep_dact += d * active
+      for k in _EFFORTS:
+        ep_eff[k] += eff[k] * active
       ep_steps += active.long()
       hist.push(next_obs["policy"])
       obs = {k: v.clone() for k, v in next_obs.items()}
@@ -149,12 +153,13 @@ def evaluate(
       if all_ids.numel() == 0:
         continue
       ids = (finished & active).nonzero().squeeze(-1)  # episodes to record
-      for k, c, s, r, da, t in zip(
+      effs = torch.stack([ep_eff[k][ids] for k in _EFFORTS], -1).tolist()
+      for k, c, s, r, es, t in zip(
         job_rep[env_job[ids]].tolist(),
         env_clip[ids].tolist(),
         ep_steps[ids].tolist(),
         ep_ret[ids].tolist(),
-        ep_dact[ids].tolist(),
+        effs,
         terminated[ids].tolist(),
       ):
         clip_steps = int(lib.clip_len[c]) - 1
@@ -174,7 +179,7 @@ def evaluate(
             "completed": not t,
             "return_norm": r / (R_MAX * clip_steps),
             "step_quality": r / (R_MAX * max(s, 1)),
-            "d_act_norm": da / max(s, 1),
+            **{n: e / max(s, 1) for n, e in zip(_EFFORTS, es)},
           }
         )
         done_steps += clip_steps
@@ -195,7 +200,8 @@ def evaluate(
       hist.reset(ids, obs["policy"][ids])
       ep_ret[ids] = 0.0
       ep_steps[ids] = 0
-      ep_dact[ids] = 0.0
+      for k in _EFFORTS:
+        ep_eff[k][ids] = 0.0
       if progress and len(rows) - t_report >= max(1, n_jobs // 20):
         t_report = len(rows)
         print(f"[eval] {len(rows)}/{n_jobs} episodes, {done_steps}/{total_steps} steps",
@@ -219,7 +225,10 @@ def evaluate(
     "return_norm_frame_weighted": float(np.average(df["return_norm"], weights=w)),
     "step_quality_mean": float(df["step_quality"].mean()),
     "completion_frames": float(df["steps"].sum() / w.sum()),
-    "d_act_norm_mean": float(np.average(df["d_act_norm"], weights=df["steps"].clip(lower=1))),
+    **{
+      f"{k}_mean": float(np.average(df[k], weights=df["steps"].clip(lower=1)))
+      for k in _EFFORTS
+    },
   }
   return EvalResult(clips=df, summary=summary)
 
@@ -250,6 +259,6 @@ def per_category(df: pd.DataFrame) -> pd.DataFrame:
       "failed": g["completed"].apply(lambda s: int((~s).sum())),
       "fail_rate": g["completed"].apply(lambda s: float((~s).mean())),
       "return_norm": g["return_norm"].mean(),
-      "d_act_norm": g["d_act_norm"].mean(),
+      **{k: g[k].mean() for k in _EFFORTS},
     }
   ).sort_values(["failed", "return_norm"], ascending=[False, True])
