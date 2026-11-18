@@ -47,6 +47,10 @@ def main() -> int:
   ap.add_argument("--max-clips", type=int, default=None, help="first N clips only")
   ap.add_argument("--exclude-yaml", default=None, help="drop this subset's clips")
   ap.add_argument("--repeats", type=int, default=3, help="episodes per clip")
+  ap.add_argument(
+    "--action-noise", type=float, default=0.0,
+    help="std of Gaussian noise on executed actions (training-collection diagnostic)",
+  )
   ap.add_argument("--out-dir", type=Path, default=None)
   ap.add_argument("--log-to-run", default=None, help="W&B run id to attach results to")
   ap.add_argument("--wandb-entity", default="aldaysg-unam")
@@ -69,6 +73,8 @@ def main() -> int:
   key = f"{subset.parent.parent.name}/{subset.stem}"  # e.g. seed_g1_npz50/7h
   if args.exclude_yaml:
     key += f"-minus-{Path(args.exclude_yaml).stem}"
+  if args.action_noise > 0:
+    key += f"-noise{args.action_noise:g}"
   out = args.out_dir or Path("eval") / ckpt_name / key
   out.mkdir(parents=True, exist_ok=True)
   if args.exclude_yaml:
@@ -76,7 +82,7 @@ def main() -> int:
 
   res = evaluate(
     ckpt, str(subset), num_envs=args.num_envs, max_clips=args.max_clips,
-    repeats=args.repeats,
+    repeats=args.repeats, action_noise=args.action_noise,
   )
   cats = per_category(res.clips)
   res.clips.to_csv(out / "clips.csv", index=False)
@@ -92,7 +98,7 @@ def main() -> int:
     f"return {s['return_norm_mean']:.4f} (frame-weighted "
     f"{s['return_norm_frame_weighted']:.4f}) | quality while alive "
     f"{s['step_quality_mean']:.4f} | frames completed {s['completion_frames']:.4f} | "
-    f"D_act/(m g²) {s['d_act_norm_mean']:.2f} | Στ²/(m g)² {s['torque_sq_mean']:.3f} m² | "
+    f"D_act/(m g²) V2 {s['d_act_norm_mean']:.2f} V3 {s['d_act_v3_mean']:.2f} | Στ²/(m g)² {s['torque_sq_mean']:.3f} m² | "
     f"Σ|τq̇|/(m g) {s['abs_power_mean']:.3f} m/s"
   )
   print("\nworst categories:")

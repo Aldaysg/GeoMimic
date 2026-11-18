@@ -232,10 +232,15 @@ class RobotGeometry:
     raise ValueError(f"unknown baseline effort {kind!r}")
 
   def efforts_native(
-    self, qpos_native_joints: Tensor, qvel_native_joints: Tensor, action: Tensor
+    self,
+    qpos_native_joints: Tensor,
+    qvel_native_joints: Tensor,
+    action: Tensor,
+    contact: Tensor | None = None,
   ) -> dict[str, Tensor]:
     """V2 D_act / (m g²), Σ τ² / (m g)² and Σ |τ q̇| / (m g) [...] from simulator joint
-    data in entity order and the canonical action (for logging and evaluation)."""
+    data in entity order and the canonical action (for logging and evaluation); with
+    foot `contact` [..., 2] also V3 D_act / (m g²) as "d_act_v3"."""
     idx = self.native_to_act
     q = torch.cat(
       [
@@ -249,12 +254,17 @@ class RobotGeometry:
     tau = pd_torque(self.topo, self.params, q, v, self.action(action))
     kin = dyn.fk(self.topo, self.params, q)
     m = dyn.mass_matrix(self.topo, kin, self.params)
-    d = normalized_effort(effort(m, actuated_to_dof(self.topo, tau)), self.params)
-    return {
-      "d_act_norm": d,
+    tau_dof = actuated_to_dof(self.topo, tau)
+    out = {
+      "d_act_norm": normalized_effort(effort(m, tau_dof), self.params),
       "torque_sq": torque_sq(tau, self.params),
       "abs_power": abs_power(tau, qd, self.params),
     }
+    if contact is not None:
+      mask = contact.to(q.dtype).repeat_interleave(6, -1)
+      d3 = effort(m, tau_dof, self.foot_jacobian(kin), mask)
+      out["d_act_v3"] = normalized_effort(d3, self.params)
+    return out
 
 
 def _sole_heights(m: mujoco.MjModel, feet: list[int], foot_regex: str) -> list[float]:
@@ -278,6 +288,16 @@ def _sole_heights(m: mujoco.MjModel, feet: list[int], foot_regex: str) -> list[f
       raise ValueError(f"no foot geoms matching {foot_regex!r} on body {m.body(b).name}")
     out.append(float(d.xpos[b, 2] - min(lows)))
   return out
+
+
+def sim_foot_contacts(
+  foot_pos: Tensor, foot_vel: Tensor, foot_sole: Tensor,
+  height_tol: float = 0.03, speed_tol: float = 0.3,
+) -> Tensor:
+  """`reference_contacts`' rule on simulated feet: foot body positions and linear
+  velocities [..., 2, 3] (world frame) -> contact labels [..., 2] (0/1)."""
+  z = foot_pos[..., 2] - foot_sole
+  return ((z < height_tol) & (foot_vel.norm(dim=-1) < speed_tol)).to(foot_pos.dtype)
 
 
 def reference_contacts(

@@ -2,6 +2,52 @@
 
 Newest first. Each entry: what was decided, why, and what would reverse it.
 
+## 2026-11-18 — P1.1 first sweep: collection noise confounds it; rerun without noise
+
+- First sweep (`scripts/sweep_p11.sh`, commit 03a0258, 10 runs × 120k on the RTX
+  5080) evaluated deterministically, 40 clips × 5 repeats (follow-ups × 2). The
+  evaluator now also reports V3 (`d_act_v3`), with sim foot contacts labelled by the
+  reference rule (`sim_foot_contacts`), and takes `--action-noise` to evaluate with
+  the training noise. Clean eval, it 100k unless noted:
+
+  | run | return | failed | V2 | V3 | Σ τ²/(m g)² | Σ \|τ q̇\|/(m g) |
+  |---|---|---|---|---|---|---|
+  | control w = 0 | 0.841 | 0% | 17.6 | 6.56 | 0.022 | 0.486 |
+  | **V2 0.006** | **0.842** | **0%** | **11.4** | **4.48** | 0.021 | 0.476 |
+  | V3 0.003 / 0.006 / 0.012 | 0.832 / 0.833 / 0.830 | 1.2% | 17.9–18.9 | 6.20 / 6.30 / 6.03 | 0.023 | 0.48–0.49 |
+  | torque 2.4 | 0.807 | 6.2% | 18.6 | 6.81 | 0.020 | 0.460 |
+  | torque 4.8 / 9.6 | 0.425 / 0.694 | 71% / 22% | — | — | 0.020 / 0.017 | — |
+  | power 0.11 | 0.792 | 5.0% | 19.4 | 6.83 | 0.022 | 0.455 |
+  | power 0.22 / 0.43 | 0.807 / 0.235 | 2.5% / 95% | — | — | 0.023 / — | 0.42 / — |
+
+  At 120k the collapsed runs get worse clean (torque 4.8 0.130, 9.6 0.281, power 0.22
+  0.538, 0.43 0.027) but with the training noise (σ 0.1) they track: torque 4.8
+  0.813 / 1.2%, 9.6 0.807 / 1.2%, power 0.22 0.815 / 0%, 0.43 0.823 / 0%, and then
+  lower their own measure (torque 9.6 Σ τ² −32%, power 0.43 Σ |τ q̇| −16%).
+- **Collection noise.** The 320k control is 0.716 / 26% failed clean but 0.845 / 1%
+  with noise: the late decline in the 2026-11-09 entry is dependence on the noise,
+  not lost skill. The policy observes its previous executed (noisy) action; the
+  official SuperMimic code (`HybridRobotics/supermimic`) removed the
+  noise for this reason. Penalizing torque or power strengthens the dependence, so
+  the first sweep cannot compare methods fairly.
+- **V3 calibration error.** V3 weights were set on V2's scale, but V3 on the control
+  is 6.56, not 17.6, so the V3 runs got ≈ 1/2.7 of the intended penalty and moved V3
+  by only 4–8%. V2 at 0.006 lowered V3 by 32% at no return cost. Keep both variants
+  in the rerun.
+- **Second sweep** (`scripts/sweep_p11b.sh`, 13 runs, ≈ 7.5 days on the 5080): every
+  run with `--action-noise 0`, including a new w = 0 control. V3 weights
+  {0.008, 0.016, 0.032} (×2.7), V2 {0.003, 0.006, 0.012}, torque and power as before.
+  Learning-rate schedule and optimizer are unchanged, so only the noise and weights
+  differ from the first sweep.
+- Other differences in the official SuperMimic code, left for after P1.1 so the gate
+  compares one change at a time: constant learning rate (ours decays to 0.03 at
+  250k), Muon on hidden layers (reported ≈ 2× faster to the same reward; needs porting
+  into MorphMimic's trainer), LayerNorm + GELU MLP blocks (MorphMimic has the option,
+  not exposed). Already matching: Adam betas, gradient clipping, critic value clamp,
+  future goal window, soft termination, a TD-bootstrapped clip sampler.
+- Reverse if the no-noise control is clearly worse than 0.84 / 1% clean at 100k:
+  then the noise helps exploration and the eval should use it instead.
+
 ## 2026-11-09 — LAFAN1 baseline over 320k iterations; P1.1 sweep design
 
 - Run 60p9aqpn (G1, LAFAN1, w = 0, 2048 envs / 1536 imagined / WM 2048, RTX 5080,

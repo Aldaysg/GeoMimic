@@ -12,7 +12,11 @@ pytest.importorskip("morphmimic")
 from morphmimic.model.state import join_state, StateParts  # noqa: E402
 from morphmimic.robots import get_robot  # noqa: E402
 
-from geomimic.bodies.robots import RobotGeometry, reference_contacts  # noqa: E402
+from geomimic.bodies.robots import (  # noqa: E402
+  RobotGeometry,
+  reference_contacts,
+  sim_foot_contacts,
+)
 from geomimic.geom import dynamics as dyn  # noqa: E402
 from geomimic.geom.effort import actuated_to_dof, pd_torque  # noqa: E402
 from geomimic.train.geo_reward import GeoReward, GeoRewardCfg, install_geo_reward  # noqa: E402
@@ -171,3 +175,23 @@ def test_baseline_penalties(geom, variant):
   tau = pd_torque(geom.topo, geom.params, qa, actuated_to_dof(geom.topo, vn[:, idx]), geom.action(a))
   assert torch.allclose(e["torque_sq"], tau.square().sum(-1) / mg**2, rtol=1e-6)
   assert torch.allclose(e["abs_power"], (tau * vn[:, idx]).abs().sum(-1) / mg, rtol=1e-6)
+
+
+def test_efforts_native_v3(geom):
+  """V3 with no foot in contact is V2; with feet in contact it is smaller."""
+  n = get_robot(geom.name).translator.num_native
+  qn = torch.randn(6, n, dtype=torch.float64) * 0.3
+  vn = torch.randn(6, n, dtype=torch.float64)
+  a = torch.randn(6, 29, dtype=torch.float64) * 0.5
+  none = geom.efforts_native(qn, vn, a, torch.zeros(6, 2, dtype=torch.float64))
+  assert torch.allclose(none["d_act_v3"], none["d_act_norm"], rtol=1e-6)
+  both = geom.efforts_native(qn, vn, a, torch.ones(6, 2, dtype=torch.float64))
+  assert (both["d_act_v3"] < both["d_act_norm"]).all()
+
+
+def test_sim_foot_contacts():
+  pos = torch.tensor([[[0.0, 0.0, 0.05], [0.0, 0.0, 0.20]]])
+  vel = torch.tensor([[[0.1, 0.0, 0.0], [0.0, 0.0, 0.0]]])
+  sole = torch.tensor([0.04, 0.04])
+  assert sim_foot_contacts(pos, vel, sole).tolist() == [[1.0, 0.0]]
+  assert sim_foot_contacts(pos, vel * 10, sole).tolist() == [[0.0, 0.0]]

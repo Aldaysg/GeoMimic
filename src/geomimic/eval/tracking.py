@@ -7,6 +7,10 @@ limit. An episode ends at the clip's last frame (completed) or at a termination
 (failed). Envs pick up the next clip as soon as they finish, so long clips do not
 hold up a wave.
 
+`action_noise` > 0 adds N(0, σ²) to every executed action, as MorphMimic's collector
+does in training (a diagnostic: a policy that does better with it than without has
+learned to rely on the noise it reads back through its previous-action input).
+
 `repeats` plays every clip that many times: the GPU simulation is not bit-reproducible
 (contact solver reductions), so a marginal clip can fail in one run and finish in
 another; failure rates over repeats are the robust statistic.
@@ -15,6 +19,8 @@ Per episode: `steps` rewarded transitions, `clip_steps` = clip frames − 1, `co
 `return_norm` = Σr / (R_MAX · clip_steps) (an early failure scores low: the paper's
 normalized return), `step_quality` = Σr / (R_MAX · steps) (tracking quality while
 alive), and the episode means of the effort measures: `d_act_norm` = D_act/(m g²) (V2),
+`d_act_v3` (V3, flat-foot constraints on the feet in contact: sole within 3 cm of the
+ground and slower than 0.3 m/s, the reference labeller's rule on the simulated feet),
 and the baseline penalties `torque_sq` = Σ τ²/(m g)² and `abs_power` = Σ |τ q̇|/(m g).
 """
 
@@ -27,7 +33,7 @@ import numpy as np
 import pandas as pd
 import torch
 
-_EFFORTS = ("d_act_norm", "torque_sq", "abs_power")
+_EFFORTS = ("d_act_norm", "d_act_v3", "torque_sq", "abs_power")
 
 
 @dataclass
@@ -76,6 +82,7 @@ def evaluate(
   max_clips: int | None = None,
   repeats: int = 1,
   progress: bool = True,
+  action_noise: float = 0.0,
 ) -> EvalResult:
   from morphmimic.constants import R_MAX
   from morphmimic.data.manifest import load_subset
@@ -84,7 +91,7 @@ def evaluate(
   from morphmimic.train.imagination import act
   from morphmimic.train.obs_history import ObsHistory
 
-  from geomimic.bodies.robots import RobotGeometry
+  from geomimic.bodies.robots import RobotGeometry, sim_foot_contacts
 
   ckpt = torch.load(checkpoint, map_location="cpu", weights_only=False)
   cfg = ckpt["cfg"]
@@ -129,17 +136,27 @@ def evaluate(
     ep_eff = {k: torch.zeros(num_envs, device=device) for k in _EFFORTS}
     rows: list[dict] = []
     robot_data = env.scene["robot"].data
+    feet = [geom.model.body(int(b)).name for b in geom.foot_bodies]
+    foot_ids = env.scene["robot"].find_bodies(feet, preserve_order=True)[0]
     total_steps = int((lib.clip_len[:n_clips] - 1).sum()) * repeats
     done_steps = 0
     t_report = 0
 
     while active.any():
       action = act(policy, obs_norm, goal_norm, hist.flat(), obs["goal"])
+      if action_noise > 0:
+        action = action + torch.randn_like(action) * action_noise
       next_obs, reward, terminated, truncated, _ = env.step(action)
       reward, terminated = reward.clone(), terminated.clone()
       timeout = truncated & ~terminated
+      contact = sim_foot_contacts(
+        robot_data.body_link_pos_w[:, foot_ids].float(),
+        robot_data.body_link_lin_vel_w[:, foot_ids].float(),
+        geom.foot_sole.float(),
+      )
       eff = geom.efforts_native(
-        robot_data.joint_pos.float(), robot_data.joint_vel.float(), action.float()
+        robot_data.joint_pos.float(), robot_data.joint_vel.float(), action.float(),
+        contact,
       )
       ep_ret += reward * active
       for k in _EFFORTS:
@@ -216,6 +233,7 @@ def evaluate(
   summary = {
     "clips": float(fail_rate.size),
     "repeats": float(repeats),
+    "action_noise": float(action_noise),
     "episodes": float(len(df)),
     "failed": float((~df["completed"]).sum()),
     "fail_rate": float((~df["completed"]).mean()),
