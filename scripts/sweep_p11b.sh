@@ -4,6 +4,7 @@
 #
 #   nohup bash scripts/sweep_p11b.sh > logs/sweep_p11b.out 2>&1 &   # all 13 runs
 #   bash scripts/sweep_p11b.sh <run name>                            # one run
+#   bash scripts/sweep_status.sh -w 60                               # progress, ETA, stalls
 #
 # Why (docs/DECISIONS.md 2026-11-18): the policy reads its previous executed action, so
 # with N(0, 0.1²) collection noise it learns to depend on that noise; evaluated
