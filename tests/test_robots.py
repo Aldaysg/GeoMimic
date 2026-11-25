@@ -189,6 +189,25 @@ def test_efforts_native_v3(geom):
   assert (both["d_act_v3"] < both["d_act_norm"]).all()
 
 
+def test_efforts_native_per_joint(geom):
+  """Per-joint terms add up to the totals: Σ j_v2 = V2 D_act, Σ j_tau_sq = Σ τ²,
+  pos + neg power = τ q̇ with |·| summing to Σ |τ q̇|; names follow the model order."""
+  n = get_robot(geom.name).translator.num_native
+  qn = torch.randn(5, n, dtype=torch.float64) * 0.3
+  vn = torch.randn(5, n, dtype=torch.float64)
+  a = torch.randn(5, 29, dtype=torch.float64) * 0.5
+  e = geom.efforts_native(qn, vn, a, per_joint=True)
+  m, g2 = geom.params.total_mass, 9.81
+  assert torch.allclose(e["j_v2"].sum(-1) / (m * g2**2), e["d_act_norm"], rtol=1e-4)
+  assert torch.allclose(e["j_tau_sq"].sum(-1) / (m * g2) ** 2, e["torque_sq"], rtol=1e-4)
+  absp = (e["j_pos_power"] - e["j_neg_power"]).sum(-1) / (m * g2)
+  assert torch.allclose(absp, e["abs_power"], rtol=1e-4)
+  assert (e["j_pos_power"] >= 0).all() and (e["j_neg_power"] <= 0).all()
+  names = geom.joint_names
+  assert len(names) == e["j_v2"].shape[-1] == geom.topo.nact
+  assert len(set(names)) == len(names)
+
+
 def test_sim_foot_contacts():
   pos = torch.tensor([[[0.0, 0.0, 0.05], [0.0, 0.0, 0.20]]])
   vel = torch.tensor([[[0.1, 0.0, 0.0], [0.0, 0.0, 0.0]]])

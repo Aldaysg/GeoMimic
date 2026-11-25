@@ -11,7 +11,8 @@ are nested, so `--subset-yaml 40h.yaml --exclude-yaml 7h.yaml --max-clips 3000` 
 clips a 7h-trained policy never saw, results under `.../40h-minus-7h`).
 
 Writes `<out-dir>/clips.csv` (one row per episode), `per_clip.csv` (failure rate and
-mean return per clip), `categories.csv` and `summary.json`
+mean return per clip), `categories.csv`, `joints.csv` (per-joint effort means, see
+`geomimic.eval.tracking`) and `summary.json`
 (default out dir: `eval/<checkpoint name>/<dataset>/<subset>`), prints the summary, the
 worst categories and the failed clips. `--log-to-run` adds the summary to that W&B
 run's summary as `eval/<dataset>/<subset>/<metric>` and uploads the CSVs as an artifact.
@@ -87,6 +88,7 @@ def main() -> int:
   cats = per_category(res.clips)
   res.clips.to_csv(out / "clips.csv", index=False)
   cats.to_csv(out / "categories.csv")
+  res.joints.to_csv(out / "joints.csv", index=False)
   summary = {"checkpoint": args.checkpoint, "subset": str(subset), **res.summary}
   (out / "summary.json").write_text(json.dumps(summary, indent=2))
 
@@ -127,7 +129,7 @@ def main() -> int:
     for k, v in res.summary.items():
       run.summary[f"eval/{key}/{k}"] = v
     art = wandb.Artifact(f"eval-{run.name}-{key}".replace("/", "_"), type="eval")
-    for f in ("clips.csv", "per_clip.csv", "categories.csv", "summary.json"):
+    for f in ("clips.csv", "per_clip.csv", "categories.csv", "joints.csv", "summary.json"):
       art.add_file(str(out / f))
     run.log_artifact(art)
     run.finish()

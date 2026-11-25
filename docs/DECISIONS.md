@@ -2,6 +2,43 @@
 
 Newest first. Each entry: what was decided, why, and what would reverse it.
 
+## 2026-11-25 — P1.1 on motor electrical power: V2 moves load from ankles to hips/knees
+
+- Neutral measure: the evaluator now writes per-joint means (`joints.csv`: τ², ±τq̇,
+  the joint's share τ_j(M⁻¹τ)_j of V2), and `geomimic.scripts.electrical` turns them
+  into P = Σ b_j τ_j² + Σ max(τ_j q̇_j, 0) (copper loss + positive mechanical power,
+  no regeneration; friction terms left out, ≈ equal across policies tracking the same
+  clips). b_j: 5020 motors 0.36 W/(N·m)², the mean of the values identified on a real
+  G1 arm (Deniz et al. 2026, arXiv:2606.15915); ankles and waist roll/pitch (2 × 5020)
+  0.18. Unitree publishes no K_t or R; hip/knee motors (7520-14 / 7520-22) are scaled
+  from 5020 by size and gear ratio to 0.09 / 0.036, and the analysis is repeated with
+  them ×¼ and ×4.
+- All 13 runs re-evaluated at 120k (40 clips × 2, `NAME=p11b_joints`). Control: ≈ 290 W
+  (75 % copper; ankles 95, hips+knees 151, waist 30, arms 18 W). On the control, the
+  ankle-pitch joints carry ≈ 70 % of V2 but ≈ 17 % of Στ² and of positive power.
+- Change in total electrical power vs control (best weight of each method; quality
+  while alive in brackets, control 0.847):
+
+  | hip/knee b | torque 9.6 (0.841) | power 0.43 (0.838) | v2 0.012 (0.833) | v3 0.032 (0.842) |
+  |---|---|---|---|---|
+  | ×¼ | −18 % | −13 % | **−26 %** | −11 % |
+  | ×1 | **−24 %** | −15 % | −16 % | −6 % |
+  | ×4 | **−33 %** | −17 % | −2 % | +2 % |
+
+- V2 cuts ankle power by 70 % but raises hip+knee power by 12–16 % (V3 0.032: −28 % /
+  +8 %): it shifts torque to the joints where M⁻¹ is small, i.e. it is cheap for V2 and
+  not for the motors. Torque and power lower the hips and knees, where most of the
+  electrical power is. V2 beats the torque baseline only if hip/knee copper loss is
+  well below the size-scaled estimate.
+- Verdict for P1.1: on electrical power the torque penalty matches or beats V2/V3 at
+  equal or better tracking unless the hip/knee constants are ≤ ¼ of the estimate. The
+  gate "V2/V3 Pareto ≥ every baseline" is not met.
+- What would reverse it: measured hip/knee constants (current-sensor logs on hardware,
+  or Unitree specs) well below the estimate. Open question for the proposal: the
+  geometric metric rewards moving effort to heavy proximal joints; a motor-aware metric
+  (M⁻¹ replaced by a per-actuator loss metric) is the obvious fix, but it gives up the
+  coordinate-free, body-agnostic property P1.3 relies on.
+
 ## 2026-11-25 — P1.1 second sweep: each prior lowers its own measure; gate not met
 
 - Second sweep (`scripts/sweep_p11b.sh`, 13 runs × 120k, `--action-noise 0`) evaluated

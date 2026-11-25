@@ -39,6 +39,7 @@ from geomimic.geom.effort import (
   pd_torque,
   torque_sq,
 )
+from geomimic.geom.operational import chol_solve
 from geomimic.geom.topology import Topology
 
 # Tracked-body slots of the feet (left, right ankle roll links) in MorphMimic's
@@ -237,10 +238,16 @@ class RobotGeometry:
     qvel_native_joints: Tensor,
     action: Tensor,
     contact: Tensor | None = None,
+    per_joint: bool = False,
   ) -> dict[str, Tensor]:
     """V2 D_act / (m g²), Σ τ² / (m g)² and Σ |τ q̇| / (m g) [...] from simulator joint
     data in entity order and the canonical action (for logging and evaluation); with
-    foot `contact` [..., 2] also V3 D_act / (m g²) as "d_act_v3"."""
+    foot `contact` [..., 2] also V3 D_act / (m g²) as "d_act_v3".
+
+    `per_joint` adds per actuated joint [..., nact] (model order, `joint_names`), in SI
+    units: "j_tau_sq" τ², "j_pos_power" max(τ q̇, 0), "j_neg_power" min(τ q̇, 0) and
+    "j_v2" τ_j (M⁻¹ τ)_j, whose sum over joints is V2 D_act (unnormalized). Copper loss
+    is c_j τ_j², so motor electrical energy for any constants c_j follows from these."""
     idx = self.native_to_act
     q = torch.cat(
       [
@@ -264,7 +271,21 @@ class RobotGeometry:
       mask = contact.to(q.dtype).repeat_interleave(6, -1)
       d3 = effort(m, tau_dof, self.foot_jacobian(kin), mask)
       out["d_act_v3"] = normalized_effort(d3, self.params)
+    if per_joint:
+      p = tau * qd
+      minv_tau = chol_solve(m, tau_dof.unsqueeze(-1)).squeeze(-1)
+      out |= {
+        "j_tau_sq": tau.square(),
+        "j_pos_power": p.clamp_min(0.0),
+        "j_neg_power": p.clamp_max(0.0),
+        "j_v2": tau * minv_tau[..., self.topo.act_dadr],
+      }
     return out
+
+  @property
+  def joint_names(self) -> list[str]:
+    """Actuated joint names in model order (the order of `pd_torque` and "j_*")."""
+    return [self.topo.jnt_names[int(self.topo.dof_jnt[d])] for d in self.topo.actuated_dofs]
 
 
 def _sole_heights(m: mujoco.MjModel, feet: list[int], foot_regex: str) -> list[float]:

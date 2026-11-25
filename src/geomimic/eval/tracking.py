@@ -22,6 +22,12 @@ alive), and the episode means of the effort measures: `d_act_norm` = D_act/(m g�
 `d_act_v3` (V3, flat-foot constraints on the feet in contact: sole within 3 cm of the
 ground and slower than 0.3 m/s, the reference labeller's rule on the simulated feet),
 and the baseline penalties `torque_sq` = Σ τ²/(m g)² and `abs_power` = Σ |τ q̇|/(m g).
+
+Per joint (`EvalResult.joints`, one row per actuated joint, means over every alive step
+of every episode, SI units): `tau_sq` τ², `pos_power` / `neg_power` the positive and
+negative parts of τ q̇, `v2` the joint's share τ_j (M⁻¹τ)_j of V2 D_act, and `tau_max`.
+Copper loss is c_j τ_j², so motor electrical energy for any per-joint constants c_j is
+Σ_j (c_j tau_sq + pos_power) without re-running the evaluation.
 """
 
 from __future__ import annotations
@@ -34,12 +40,14 @@ import pandas as pd
 import torch
 
 _EFFORTS = ("d_act_norm", "d_act_v3", "torque_sq", "abs_power")
+_JOINT = ("tau_sq", "pos_power", "neg_power", "v2")
 
 
 @dataclass
 class EvalResult:
   clips: pd.DataFrame
   summary: dict[str, float]
+  joints: pd.DataFrame
 
 
 def _policy_from_checkpoint(ckpt: dict, device: str):
@@ -134,6 +142,9 @@ def evaluate(
     ep_ret = torch.zeros(num_envs, device=device)
     ep_steps = torch.zeros(num_envs, dtype=torch.long, device=device)
     ep_eff = {k: torch.zeros(num_envs, device=device) for k in _EFFORTS}
+    joint_sum = {k: torch.zeros(geom.topo.nact, dtype=torch.float64, device=device)
+                 for k in _JOINT}
+    alive_steps = 0
     rows: list[dict] = []
     robot_data = env.scene["robot"].data
     feet = [geom.model.body(int(b)).name for b in geom.foot_bodies]
@@ -156,11 +167,14 @@ def evaluate(
       )
       eff = geom.efforts_native(
         robot_data.joint_pos.float(), robot_data.joint_vel.float(), action.float(),
-        contact,
+        contact, per_joint=True,
       )
       ep_ret += reward * active
       for k in _EFFORTS:
         ep_eff[k] += eff[k] * active
+      for k in _JOINT:
+        joint_sum[k] += (eff[f"j_{k}"][active]).double().sum(0)
+      alive_steps += int(active.sum())
       ep_steps += active.long()
       hist.push(next_obs["policy"])
       obs = {k: v.clone() for k, v in next_obs.items()}
@@ -248,7 +262,14 @@ def evaluate(
       for k in _EFFORTS
     },
   }
-  return EvalResult(clips=df, summary=summary)
+  joints = pd.DataFrame(
+    {
+      "joint": geom.joint_names,
+      **{k: (joint_sum[k] / max(alive_steps, 1)).cpu().numpy() for k in _JOINT},
+      "tau_max": geom.params.tau_max.double().cpu().numpy(),
+    }
+  )
+  return EvalResult(clips=df, summary=summary, joints=joints)
 
 
 def _subset_root(subset_yaml: str) -> Path:
