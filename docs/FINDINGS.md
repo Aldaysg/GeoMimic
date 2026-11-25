@@ -1,0 +1,115 @@
+# Findings that changed the course of GeoMimic
+
+The few results that changed what the project builds or claims, with the evidence and
+what follows from each. Day-to-day decisions and full tables are in
+[DECISIONS.md](DECISIONS.md); this file is the short version for anyone picking the
+project up. Newest first.
+
+---
+
+## 5. The Phase 2 baseline matches the official SuperMimic code (2026-11-25)
+
+**What changed.** The official SuperMimic code (`HybridRobotics/supermimic`) was
+released after the project started on MorphMimic. Three of its training choices differ
+from MorphMimic's and had been held back until P1.1 was settled:
+
+| | MorphMimic (P0–P1 runs) | official SuperMimic (Phase 2 on) |
+|---|---|---|
+| learning rate | 2e-4, cosine to 0.03× at 250k | 2e-4 constant |
+| optimizer | Adam | Muon on hidden Linear weights, Adam on the rest |
+| MLP block | Linear → ELU (→ LayerNorm in WM and critic) | Linear → LayerNorm → GELU in every MLP |
+
+**Why it matters.** Every Phase 2 comparison (descriptor, population, zero-shot) is
+measured against this baseline, so it should be the strongest faithful version
+before any new training. The 320k LAFAN1 baseline also lost robustness after the
+decayed learning rate fell below ≈ 0.25×. That was later traced mostly to noise
+dependence (finding 4), but a constant rate removes the confound.
+
+**Consequence.** All P0–P1 results were measured on the MorphMimic recipe and stay
+comparable among themselves, but not with Phase 2 runs. The P1.1 seed replicates
+(`scripts/sweep_p11c.sh`) keep the old recipe, so they replicate the sweep they test.
+
+---
+
+## 4. The effort prior does not lower effort; it is off for Phase 2 (2026-11-25)
+
+**Claim tested (P1.1).** The geodesic-deviation term
+`r_geo = −w · D_act/(m g²)`, `D_act = τᵀ M⁻¹ τ` (V2) or its contact-projected form (V3),
+gives a better return–effort trade-off than tuned joint-space penalties (Σ τ², Σ |τ q̇|).
+
+**Evidence.** 13 runs on G1/LAFAN1 (control, V2, V3, torque, power at three weights
+each, 120k iterations, no collection noise), evaluated on all 40 clips:
+
+1. *Every penalty lowers mainly its own measure.* V2 cuts V2 by up to 56% but Στ² by
+   9% and mechanical power by 1%; the torque and power penalties cut their own
+   measures by 35% / 23% and leave V3 unchanged. On the geometric measures V2/V3 win,
+   which proves nothing (they optimise them).
+2. *On a neutral measure the torque penalty wins.* Motor electrical power (copper loss
+   b·τ² + positive mechanical power; b measured on a real G1 arm for the ankle and arm
+   motors, estimated from motor size for hips and knees): torque 9.6 −24%, V2 0.012
+   −16%, V3 0.032 −6%, at equal or better tracking for torque. V2 wins only if the
+   real hip/knee copper loss is ≤ ¼ of the estimate.
+3. *Why.* V2 weights torque by the inverse of the inertia it accelerates. The ankle
+   moves the light foot, so on the control policy the ankle-pitch joints carry ≈ 70% of
+   V2 but only ≈ 17% of Στ² and positive power. V2 cuts ankle power by 70% and raises
+   hip and knee power by 12–16%. It moves effort to the heavy proximal joints, where
+   the motors spend most of the energy. This is a property of the metric, not of
+   tuning, so more sweeps would not fix it.
+
+**Decision.** The Phase 1 gate is failed, and the proposal's own fallback is taken:
+- no "lower energy" claim for `r_geo`;
+- `r_geo` is off (w = 0) in Phase 2 training;
+- `D_act` stays as the retargeting regulariser (Phase 4) and as a logged diagnostic;
+- the remaining claim, that one normalised weight transfers across bodies (P1.3), is
+  untested rather than refuted. It is deferred to after Phase 2, when the
+  multi-robot setup exists anyway.
+
+A motor-aware metric (M⁻¹ replaced by per-actuator loss coefficients) would fix the
+energy result but needs per-robot motor constants, giving up the
+"only the model file" premise. It is not pursued.
+
+**Caveats.** One seed per setting (three replicates queued in `scripts/sweep_p11c.sh`),
+LAFAN1 only, hip/knee motor constants estimated, friction losses left out.
+
+**What would reverse it.** Measured G1 hip/knee constants (motor-current logs) at
+≤ ¼ of the estimate, or the seed replicates overturning the ranking. P1.3 passing
+would restore `r_geo` as a transfer regulariser, but still not as an energy saver.
+
+---
+
+## 3. Collection action noise made the policy depend on noise (2026-11-18)
+
+**Evidence.** The policy observes its previous executed action. With MorphMimic's
+N(0, 0.1²) collection noise, the policy learns to rely on the noise it reads back. The
+320k control fell to 0.716 return with 26% failed clips when evaluated clean, but
+scored 0.845 with 1% failed with the noise put back. Penalising torque or power made
+this stronger, and four first-sweep runs collapsed when evaluated clean.
+
+**Consequence.** All training since then uses `--action-noise 0`, as the official
+SuperMimic code does. The first P1.1 sweep was discarded and rerun, a week of the RTX
+5080. The late "decline" of the 320k baseline was mostly this dependence, not lost skill.
+
+---
+
+## 2. Training metrics cannot pick checkpoints; full-clip evaluation does (2026-11-03)
+
+**Evidence.** Training episodes last ≈ 9 s, while LAFAN1 clips run 2–4.5 min. Collect
+return rose steadily to 320k while full-clip failures went from 0.5% (100k) to 26%
+(320k). Quality while alive barely moved: the policy loses robustness, not tracking.
+
+**Consequence.** A deterministic full-clip evaluator (every clip from frame 0, no
+randomisation, repeats, because the GPU sim is not bit-reproducible) is the only basis
+for gates and checkpoint choice. It also reports quality while alive, which separates
+tracking cost from failure noise: one failed clip costs ≈ 1% return.
+
+---
+
+## 1. Build on MorphMimic, not from scratch (2026-10-27)
+
+**Evidence.** No official SuperMimic code existed then. MorphMimic (Apache-2.0)
+already had SuperMimic's loop on mjlab / MuJoCo Warp across G1, X2 and T2, with the
+canonical translator and morphology vector that Phase 2 needs.
+
+**Consequence.** GeoMimic depends on MorphMimic pinned at `aa40fe46` and adds its
+modules beside it, patching at run time rather than forking. Fidelity to SuperMimic
+is checked against the official code once released (finding 5).

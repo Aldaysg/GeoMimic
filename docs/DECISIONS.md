@@ -1,6 +1,37 @@
 # Decisions log
 
 Newest first. Each entry: what was decided, why, and what would reverse it.
+The course-changing findings are summarised in [FINDINGS.md](FINDINGS.md).
+
+## 2026-11-25 — P1.1 fallback taken; Phase 2 on the official SuperMimic recipe
+
+- P1.1 failed (entries below). The proposal's fallback is taken: no energy claim for
+  `r_geo`, w = 0 in Phase 2 training, `D_act` kept as retargeting regulariser and
+  logged diagnostic. P1.2 is dropped; P1.3 (weight transfer across G1/X2/T2) is deferred
+  to after Phase 2. The proposal (§3.5, §7.1, §7.2, the abstract) and the brief's gates
+  and reward spec say so; the proposal PDF is not regenerated and is out of date.
+- Seed replicates (`scripts/sweep_p11c.sh`, `--seed 1`, the old recipe): control,
+  V2 0.012 and torque 9.6, the runs the verdict rests on, ≈ 42 h on the RTX 5080.
+- Official recipe (`HybridRobotics/supermimic` at 5fb9229, read 2026-11-25):
+  constant LR 2e-4 for WM, policy and critic; `torch.optim.Muon(hidden, lr,
+  adjust_lr_fn="match_rms_adamw")` on every Linear weight of an `nn.Sequential` except
+  the first and last, Adam on the rest (policy betas (0.9, 0.95)); every MLP
+  Linear → LayerNorm → GELU. `--supermimic-official` (`geomimic.train.official`) sets
+  `--lr-final-frac 1 --act gelu`, patches MorphMimic's `mlp` builder while the trainer
+  builds its networks, and swaps each Adam for a Muon+Adam pair (G1: Muon on 2 / 6 / 1
+  weight matrices of WM / policy / critic). Checkpoints carry the layout
+  (`uses_ln_first`); the evaluator builds the policy to match, and resuming with the
+  wrong flag stops with a clear message.
+- Checked on the RTX 4000 (256 envs, 500 iterations): WM-only and actor-critic phases
+  step with no non-finite gradients, checkpoint, resume, and evaluate. Not checked:
+  speed at full batch size, and whether the recipe tracks as well as the old one. That
+  is the first Phase 2 run, `scripts/sweep_p20.sh` (`g1_lafan1_official_w0`, 120k,
+  compared with `g1_lafan1_nn_w0`: 0.847 / 0% at 120k).
+- Not ported: the official code's CUDA-graph-captured updates (a speed choice), and
+  FiLM ordering — with `--decoder-film` the modulation comes before each LayerNorm,
+  which matters only for multi-robot runs.
+- Reverse if the official-recipe control is clearly worse than 0.84 / 1% at 120k: then
+  find which of the three changes costs return before building Phase 2 on it.
 
 ## 2026-11-25 — P1.1 on motor electrical power: V2 moves load from ankles to hips/knees
 

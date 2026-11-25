@@ -55,22 +55,25 @@ def _policy_from_checkpoint(ckpt: dict, device: str):
   from morphmimic.model.policy import Policy, PolicyCfg
   from morphmimic.train.normalizers import RunningNormalizer
 
+  from geomimic.train.official import ln_first_blocks, uses_ln_first
+
   cfg = ckpt["cfg"]
   pol_sd = ckpt["policy"]
   morph_key = next((k for k in pol_sd if k.endswith("morph_actor")), None)
   morph_dim = pol_sd[morph_key].numel() if morph_key else 0
-  policy = Policy(
-    PolicyCfg(
-      enc_hidden=cfg["policy_hidden"],
-      dec_hidden=cfg["policy_hidden"],
-      act=cfg["act"],
-      hist_len=cfg["hist_len"],
-      keypoint=cfg["kp_interface"],
-      bf16=cfg["bf16"],
-      morph_dim=morph_dim,
-      film=bool(cfg.get("decoder_film")),
-    )
-  ).to(device)
+  with ln_first_blocks(uses_ln_first(pol_sd)):
+    policy = Policy(
+      PolicyCfg(
+        enc_hidden=cfg["policy_hidden"],
+        dec_hidden=cfg["policy_hidden"],
+        act=cfg["act"],
+        hist_len=cfg["hist_len"],
+        keypoint=cfg["kp_interface"],
+        bf16=cfg["bf16"],
+        morph_dim=morph_dim,
+        film=bool(cfg.get("decoder_film")),
+      )
+    ).to(device)
   policy.load_state_dict(pol_sd)
   obs_norm = RunningNormalizer(PROPRIO_DIM).to(device)
   goal_norm = RunningNormalizer(GOAL_DIM).to(device)

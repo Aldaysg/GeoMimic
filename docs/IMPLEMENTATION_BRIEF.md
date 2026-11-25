@@ -19,7 +19,7 @@ A cross-embodiment humanoid motion tracker trained with SuperMimic's loop (colle
 - Simulator: **MuJoCo Warp**, 50 Hz control, 4 substeps of 5 ms. 4096 envs/GPU. Action noise N(0, 0.1²) during collection only.
 - World model `f_ω(ŝ_t, a_t, ξ)`: MLP (2048, 2048, 2048); fit on **k=8** autoregressive windows seeded at logged states, loss = state MSE + reward MSE + obs MSE + BCE(termination). Analytic heads carry no loss. ξ = sim context (friction U[0.3,1.2], joint offsets U[±0.01] rad, torso CoM offset U[±0.025, ±0.05, ±0.05] m). Deterministic model; sensor noise re-added outside it.
 - Policy: motion encoder MLP (2048,1024,512,256) on K=10 future reference frames → latent z ∈ (−1,1)³² (tanh); shared decoder MLP (2048,1024,512,256) on (z, last 10 obs) → action. Action = normalized joint setpoint about default pose; **low PD gains make it a torque proxy**.
-- Imagination: H=32, γ=0.99, GAE λ=0.95, critic MLP (256,128) per interface, soft survival weight c_{t+1}=c_t(1−d̂_{t+1}), critic bootstraps beyond H. Adam, lr 2e-4 (cosine to 0.03× over 250k iters), batch 4096 rollouts, grad clip global 1.0 then elementwise 0.1 for the policy. UTD 0.4. 320k iterations. Replay 1000 steps/env.
+- Imagination: H=32, γ=0.99, GAE λ=0.95, critic MLP (256,128) per interface, soft survival weight c_{t+1}=c_t(1−d̂_{t+1}), critic bootstraps beyond H. Adam, lr 2e-4 (cosine to 0.03× over 250k iters; **from Phase 2: constant 2e-4, Muon on hidden Linear weights + Adam on the rest, Linear→LayerNorm→GELU MLP blocks, as the official SuperMimic code**, `docs/FINDINGS.md` §5), batch 4096 rollouts, grad clip global 1.0 then elementwise 0.1 for the policy. UTD 0.4. 320k iterations. Replay 1000 steps/env.
 - Observation (Table A.1): q−q0 (29), q̇ (29), IMU ω (3), projected gravity (3), previous action (29); 10-frame history; noise U[±0.01] rad, U[±0.5] rad/s, U[±0.2] rad/s, U[±0.05].
 - Reward (Table A.2): exp kernels on body pos (σ 0.3), body orient (0.4), body lin vel (1.0), body ang vel (3.14), root pos (0.3, w 0.5), root orient (0.4, w 0.5); action smoothness −0.1; joint limit −2; all × Δt=0.02. **No joint-position tracking term** — the reward is task-space on tracked bodies. No self-collision penalty.
 - Termination: |e_z| > 0.25 m or tilt > 0.8.
@@ -128,7 +128,7 @@ Batched over worlds (B) and configurations; all ops differentiable in PyTorch; f
 
 ### 3.6 `train/`
 - Algorithm A.1 of SuperMimic with MorphMimic's multi-stream averaging (eq. 12) before clipping. Interfaces sampled per update; population stream resamples bodies on reset.
-- Reward: SuperMimic Table A.2 on canonical bodies + `r_geo = −w·D_act/(m g²)` with w from Phase 1 (start 0.02–0.1 of the tracking scale; sweep), lowered ×0.25 on flight frames (reference-labelled), optional Λ-weighting of body-position error behind a flag.
+- Reward: SuperMimic Table A.2 on canonical bodies, optional Λ-weighting of body-position error behind a flag. `r_geo = −w·D_act/(m g²)` (×0.25 on flight frames) stays implemented but **w = 0 from Phase 2 on** (P1.1 failed; `docs/FINDINGS.md` §4); `D_act` is still logged.
 - Contact mask in imagination: from the reference's contact labels at the imagined time index (Phase 1–4); learned contact head later (Phase 5).
 - Logging: return, survival, failures per group, 8-step error per body, D_act per group, torque/energy, wall-clock per phase, gate checks. Save gate reports to `docs/gates/`.
 
@@ -152,7 +152,7 @@ Batched over worlds (B) and configurations; all ops differentiable in PyTorch; f
 - [ ] **P0.1** SuperMimic LAFAN1 reproduction: return 0.82 within ~1.2 h ±10% on one H100.
 - [ ] **P0.2** MorphMimic 3-robot unified reproduction: within 0.02 return of specialists on 6 pairs.
 - [ ] **P0.3** Geometry layer passes all `tests/test_geom.py`; invariance test passes; overhead < 25% of imagined step.
-- [ ] **P1.1** `r_geo` V2/V3 Pareto on LAFAN1 ≥ every baseline; **P1.2** BONES-SEED within 0.02 return, lower energy on ≥70% groups; **P1.3** one normalized weight across G1/X2/T2 loses less return than a G1-tuned torque penalty.
+- [x] **P1.1** `r_geo` V2/V3 Pareto on LAFAN1 ≥ every baseline — **failed** (2026-11-25, `docs/FINDINGS.md` §4: on motor electrical power the tuned torque penalty wins; V2 moves effort from ankles to hips/knees). Fallback taken: `r_geo` off (w = 0) in training, `D_act` kept as retargeting regulariser and diagnostic. **P1.2** dropped (no energy claim). **P1.3** one normalized weight across G1/X2/T2 loses less return than a G1-tuned torque penalty — deferred to after Phase 2.
 - [ ] **P2.1** Population engine: per-world fields verified (random world matches a standalone compiled model to 1e-6); reject rate < 20%.
 - [ ] **P2.2** Metric descriptor replaces hand descriptor: no regression > 0.01.
 - [ ] **P2.3** Zero-shot leave-one-real-out: higher survival than all baselines, ≥3 seeds; held-out 8-step error ≤ 1.5× train bodies. **Main result.**

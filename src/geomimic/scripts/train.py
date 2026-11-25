@@ -11,6 +11,11 @@ GeoMimic flags are:
   --wandb-entity E      W&B entity (default "aldaysg-unam")
   --no-wandb-ckpt       do not upload checkpoints as W&B artifacts
   --wandb-run-id ID     continue logging into this existing W&B run (use with --resume)
+  --supermimic-official the official SuperMimic recipe (`geomimic.train.official`):
+                        constant LR (--lr-final-frac 1), Linear→LayerNorm→GELU blocks
+                        (--act gelu), Muon on hidden Linear weights + Adam on the rest.
+                        The Phase 2 baseline (docs/FINDINGS.md §5); pass it again on
+                        resume (its checkpoints do not load without it)
 
 Monitoring and checkpoints (see `geomimic.train.monitoring`): with --wandb every metric
 goes to W&B and every checkpoint (every --ckpt-every iterations, at the end, and on
@@ -60,6 +65,12 @@ def main() -> None:
     install_wandb_extras,
     resolve_resume,
   )
+  from geomimic.train.official import (
+    OFFICIAL_ARGS,
+    install_muon,
+    ln_first_blocks,
+    uses_ln_first,
+  )
 
   ap = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
   ap.add_argument("--geo-weight", type=float, default=0.0)
@@ -69,7 +80,12 @@ def main() -> None:
   ap.add_argument("--wandb-entity", default="aldaysg-unam")
   ap.add_argument("--no-wandb-ckpt", action="store_true")
   ap.add_argument("--wandb-run-id", default=None)
+  ap.add_argument("--supermimic-official", action="store_true")
   geo_args, rest = ap.parse_known_args()
+  if geo_args.supermimic_official:
+    for flag, value in OFFICIAL_ARGS.items():
+      if not any(a == flag or a.startswith(flag + "=") for a in rest):
+        rest += [flag, value]
   args = tyro.cli(TrainArgs, args=rest)
   if args.gpu_ids is not None and len(args.gpu_ids) > 1:
     raise SystemExit("geomimic.scripts.train supports one GPU; drop --gpu-ids")
@@ -93,11 +109,24 @@ def main() -> None:
   np.random.seed(cfg.seed)
   torch.manual_seed(cfg.seed)
   device = "cuda:0"
-  trainer = Trainer(cfg, device)
+  with ln_first_blocks(geo_args.supermimic_official):
+    trainer = Trainer(cfg, device)
+  if geo_args.supermimic_official:
+    muon = install_muon(trainer)
+    print(f"[geomimic] official SuperMimic recipe: act {cfg.act}, lr_final_frac "
+          f"{cfg.lr_final_frac}, LayerNorm-first blocks, Muon/Adam tensors {muon}",
+          flush=True)
   on_demand = None
   try:
     resume = resolve_resume(args.resume, trainer.run_dir.parent / "_wandb_resume")
     if resume is not None:
+      policy_sd = torch.load(resume, map_location="cpu", weights_only=False)["policy"]
+      if uses_ln_first(policy_sd) != geo_args.supermimic_official:
+        raise SystemExit(
+          f"{resume} was trained {'with' if uses_ln_first(policy_sd) else 'without'} "
+          f"--supermimic-official; resume it the same way"
+        )
+      del policy_sd
       trainer.load(resume, explicit=explicit_fields(rest))
     geom = RobotGeometry.from_registry(cfg.robot, device=device)
     geo_cfg = GeoRewardCfg(
@@ -107,7 +136,10 @@ def main() -> None:
     )
     install_geo_reward(trainer.wm, GeoReward(geom, geo_cfg))
     install_geo_logging(trainer, geom)
-    install_wandb_extras(trainer, {"geo": geo_cfg}, upload=not geo_args.no_wandb_ckpt)
+    install_wandb_extras(
+      trainer, {"geo": geo_cfg, "supermimic_official": geo_args.supermimic_official},
+      upload=not geo_args.no_wandb_ckpt,
+    )
     on_demand = OnDemandCheckpoint(trainer)
     print(
       f"[geomimic] {cfg.robot}: {geo_cfg}; run dir {trainer.run_dir}; on-demand save:"
