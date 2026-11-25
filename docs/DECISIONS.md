@@ -2,6 +2,40 @@
 
 Newest first. Each entry: what was decided, why, and what would reverse it.
 
+## 2026-11-25 — P1.1 second sweep: each prior lowers its own measure; gate not met
+
+- Second sweep (`scripts/sweep_p11b.sh`, 13 runs × 120k, `--action-noise 0`) evaluated
+  clean, 40 clips × 2 repeats, at it 100k and 120k (`scripts/eval_sweep.sh`, results in
+  logs/eval_p11b/). Mean of the two checkpoints; effort change vs the w = 0 control
+  (return 0.843, quality while alive 0.847, V2 18.3, V3 6.61, Στ² 0.023, Σ|τq̇| 0.486):
+
+  | run | return | quality alive | fail % | V2 | V3 | Στ² | Σ\|τq̇\| |
+  |---|---|---|---|---|---|---|---|
+  | v3 0.008 / 0.016 / 0.032 | 0.839 / 0.838 / 0.840 | 0.843 / 0.847 / 0.840 | 0.6 / 1.2 / 0 | −2 / −3 / −19 % | −12 / −19 / −36 % | ≈ 0 | ≈ 0 |
+  | v2 0.003 / 0.006 / 0.012 | 0.837 / 0.828 / 0.833 | 0.846 / 0.841 / 0.833 | 1.9 / 1.9 / 0 | −27 / −43 / −56 % | −20 / −34 / −48 % | −7 / −9 / −9 % | −1 % |
+  | torque 2.4 / 4.8 / 9.6 | 0.846 / 0.837 / 0.833 | 0.846 / 0.837 / 0.836 | 0 / 0 / 0.6 | −2 / −10 / −18 % | +3 / +2 / 0 % | −17 / −24 / −35 % | −5 / −8 / −12 % |
+  | power 0.11 / 0.22 / 0.43 | 0.818 / 0.834 / 0.831 | 0.839 / 0.838 / 0.836 | 3.1 / 0.6 / 1.2 | +4 / −3 / −3 % | +2 / −4 / −6 % | −9 / −9 / −13 % | −8 / −14 / −23 % |
+
+- Without collection noise nothing collapses: every run tracks all 40 clips at 0.82–0.85.
+  Return differences are mostly failure noise (one failed clip ≈ −1 % return, and
+  failures move between checkpoints); quality while alive is the cleaner cost signal
+  and falls steadily with weight, by at most 1.6 % (v2 0.012).
+- Each prior lowers mainly its own measure. V2 and V3 cut the geometric measures by
+  up to 56 % / 48 % but barely touch Στ² (−9 %) and mechanical power (−1 %); torque and
+  power cut theirs by 35 % / 23 % and leave V3 unchanged. On V3, V2 at 0.006 and V3 at
+  0.032 sit on about the same front (−34 % / −36 % at 0.7–0.8 % quality); V2 reaches
+  further, so V3's contact projection buys nothing here.
+- Gate P1.1 ("V2/V3 Pareto ≥ every baseline") holds only on the geometric measures,
+  which is circular: on Στ² and Σ|τq̇| the baselines dominate. Not passed as a claim of
+  lower effort. Likely cause (unverified): M⁻¹ weights torque at low-inertia distal
+  joints, while Στ² and power are dominated by hips and knees.
+- Next: a neutral effort measure none of the priors optimise (motor electrical energy:
+  per-joint copper loss τ²/K_t² plus positive mechanical work, G1 motor constants),
+  then re-read this sweep on it; per-joint breakdown of where V2 removes torque.
+- W&B: checkpoint storage was ≈ 190 GB of 200; `geomimic.scripts.wandb_prune` deleted
+  167.8 GB of intermediate checkpoints (kept: latest, 100k, 120k, every 20k of the
+  `nn_` runs, the baseline's evaluated iterations).
+
 ## 2026-11-18 — P1.1 first sweep: collection noise confounds it; rerun without noise
 
 - First sweep (`scripts/sweep_p11.sh`, commit 03a0258, 10 runs × 120k on the RTX
