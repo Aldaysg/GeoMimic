@@ -3,6 +3,19 @@
 Newest first. Each entry: what was decided, why, and what would reverse it.
 The course-changing findings are summarised in [FINDINGS.md](FINDINGS.md).
 
+## 2026-12-02 — Phase 2 baseline on the official recipe; P1.1 replicates hold
+
+- `g1_lafan1_official_w0` (official SuperMimic recipe, w = 0, 120k) evaluates at
+  return 0.842 (100k and 120k), quality while alive 0.850, 1–2 of 80 episodes falling:
+  within seed noise of the old recipe. It is the Phase 2 reference checkpoint.
+- Seed 1 replicates of the control, V2 0.012 and torque 9.6 repeat the P1.1 ranking:
+  electrical power −19% (torque) vs −11% (V2) at the central estimate; V2 ankles −65%,
+  hips+knees +19%. The fallback decision stands. Control return differs by ≈ 0.01
+  between seeds, so the baseline claim is parity with SuperMimic's 0.82, not a gain.
+- Fixed `scripts/eval_sweep.sh` reading a one-line `QUEUE=(...)`: it ran past the line
+  and queued shell words from the next lines as runs (they failed harmlessly).
+- Reverse if: more seeds of the official baseline fall clearly below the old recipe.
+
 ## 2026-11-25 — P1.1 fallback taken; Phase 2 on the official SuperMimic recipe
 
 - P1.1 failed (entries below). The proposal's fallback is taken: no energy claim for

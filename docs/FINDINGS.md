@@ -29,6 +29,12 @@ dependence (finding 4), but a constant rate removes the confound.
 comparable among themselves, but not with Phase 2 runs. The P1.1 seed replicates
 (`scripts/sweep_p11c.sh`) keep the old recipe, so they replicate the sweep they test.
 
+**Result (2026-12-02).** `g1_lafan1_official_w0` (`scripts/sweep_p20.sh`, w = 0, no
+action noise, 120k) tracks as well as the old recipe: return 0.842 at both 100k and
+120k (old: 0.843 seed 0, 0.830 seed 1), quality while alive 0.850 / 0.849 (old: 0.847 /
+0.841), 1–2 of 80 episodes fall, no clip in both repeats. Στ² and mechanical power are
+unchanged; V2 is ≈ 10% higher. This run is the Phase 2 reference (one seed).
+
 ---
 
 ## 4. The effort prior does not lower effort; it is off for Phase 2 (2026-11-25)
@@ -68,11 +74,20 @@ A motor-aware metric (M⁻¹ replaced by per-actuator loss coefficients) would f
 energy result but needs per-robot motor constants, giving up the
 "only the model file" premise. It is not pursued.
 
-**Caveats.** One seed per setting (three replicates queued in `scripts/sweep_p11c.sh`),
-LAFAN1 only, hip/knee motor constants estimated, friction losses left out.
+**Seed replicates (2026-12-02).** Seed 1 of the control, V2 0.012 and torque 9.6
+(`scripts/sweep_p11c.sh`, old recipe) reproduces the ranking. Own-measure cuts: V2 −52%
+(seed 0: −56%), Στ² −32% (−35%). Electrical power at the central estimate, 120k: torque
+−19% (−24%), V2 −11% (−16%). V2 again moves load: ankles −65%, hips+knees +19%. At ¼ of
+the hip/knee estimate V2 still wins (−21% vs −12%), as before. The control's return
+varies by ≈ 0.01 between seeds (0.843 vs 0.830, mean of 100k/120k; seed 1 loses two
+clips in both repeats at 120k), as large as either penalty's cost in return, so return
+cannot rank methods with two seeds; the effort gaps are well outside the spread.
+
+**Caveats.** Two seeds per setting for the control, V2 0.012 and torque 9.6, one for
+the rest; LAFAN1 only, hip/knee motor constants estimated, friction losses left out.
 
 **What would reverse it.** Measured G1 hip/knee constants (motor-current logs) at
-≤ ¼ of the estimate, or the seed replicates overturning the ranking. P1.3 passing
+≤ ¼ of the estimate. (The seed replicates did not overturn the ranking.) P1.3 passing
 would restore `r_geo` as a transfer regulariser, but still not as an energy saver.
 
 ---

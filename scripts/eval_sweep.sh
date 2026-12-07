@@ -24,7 +24,7 @@ LOGS=logs/eval_$NAME
 PIDFILE=$LOGS/queue.pid
 mkdir -p "$LOGS"
 
-QUEUE=($(sed -n '/^QUEUE=(/,/)/p' "$SWEEP" | tr -d '()' | sed 's/^QUEUE=//'))
+QUEUE=($(awk '/^QUEUE=\(/{on=1} on{print} on&&/\)/{exit}' "$SWEEP" | tr -d '()' | sed 's/^QUEUE=//'))
 [ ${#QUEUE[@]} -gt 0 ] || { echo "no QUEUE=(...) in $SWEEP" >&2; exit 2; }
 
 result() {  # log → result line, empty if unfinished
