@@ -54,7 +54,7 @@ each, 120k iterations, no collection noise), evaluated on all 40 clips:
    b·τ² + positive mechanical power; b measured on a real G1 arm for the ankle and arm
    motors, estimated from motor size for hips and knees): torque 9.6 −24%, V2 0.012
    −16%, V3 0.032 −6%, at equal or better tracking for torque. V2 wins only if the
-   real hip/knee copper loss is ≤ ¼ of the estimate.
+   real hip/knee copper loss is below ≈ 0.6 of the estimate (break-even below).
 3. *Why.* V2 weights torque by the inverse of the inertia it accelerates. The ankle
    moves the light foot, so on the control policy the ankle-pitch joints carry ≈ 70% of
    V2 but only ≈ 17% of Στ² and positive power. V2 cuts ankle power by 70% and raises
@@ -86,8 +86,20 @@ cannot rank methods with two seeds; the effort gaps are well outside the spread.
 **Caveats.** Two seeds per setting for the control, V2 0.012 and torque 9.6, one for
 the rest; LAFAN1 only, hip/knee motor constants estimated, friction losses left out.
 
-**What would reverse it.** Measured G1 hip/knee constants (motor-current logs) at
-≤ ¼ of the estimate. (The seed replicates did not overturn the ranking.) P1.3 passing
+**Break-even (2026-12-06).** Electrical power is linear in the factor s on the
+estimated hip/knee coefficients, P = A + s·L, so V2 beats torque 9.6 exactly when
+s < s* = (ΔA_τ − ΔA_V2)/(ΔL_V2 − ΔL_τ): s* = 0.56 (seed 0; V2 saves 57.8 W in A but
+adds 11.2 W in L, torque saves 27.9 W and 42.5 W) and 0.62 (seed 1). Equivalently,
+with the leg estimate kept, the ankle loss coefficient would have to be 1.4–1.5× the
+arm-identified value. In ratio terms V2 weights ankle torque 16× hip/knee torque
+(V2_j/τ_j²: 105.5 vs 6.5); the estimated motors make it 3.2×; break-even is ≈ 5.5×.
+V2 also wins outright if ankle heating is the binding limit: ankle copper loss −69 to
+−73% (torque penalty −5 to −18%), ankle-pitch RMS torque 14.2 → 7.1 N·m. Counting
+regeneration does not change the verdict (torque 29% vs V2 21%, seed 0). ¼ in earlier
+entries was the nearest point of the ¼/1/4 grid, not the threshold.
+
+**What would reverse it.** Measured G1 hip/knee constants (motor-current logs)
+below ≈ 0.6 of the estimate, or a robot or limit where ankle losses dominate. (The seed replicates did not overturn the ranking.) P1.3 passing
 would restore `r_geo` as a transfer regulariser, but still not as an energy saver.
 
 ---
